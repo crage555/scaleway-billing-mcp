@@ -1,0 +1,19 @@
+# Deploy the billing MCP function to Scaleway via the reusable, SHA-pinned
+# workflow. scw_mcp is merged into the function zip via `bundle:` — the bundle
+# SHA must match the one vendored in the test workflow.
+name: Deploy to Scaleway
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    uses: crage555/scaleway-functions-deploy/.github/workflows/deploy.yml@v1.4.4
+    secrets: inherit
+    with:
+      bundle: "crage555/scaleway-mcp-common@c478f5043a335397721f5c9799c9ecad76f9c9ee"

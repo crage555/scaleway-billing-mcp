@@ -1,0 +1,41 @@
+# serverless.yml — declarative single source for scripts/deploy.py
+# (crage555/scaleway-functions-deploy). Namespace and function must already
+# exist in the Scaleway Console; deploy.py matches by name and updates by ID.
+#
+# Function secrets live on the NAMESPACE (Console -> Namespace -> Settings):
+#   SCW_SECRET_KEY      secret key of an IAM application with BillingReadOnly
+#   SCW_ORGANIZATION_ID organization ID to scope invoice queries
+#   MCP_TOKEN_BILLING  bearer token for the MCP endpoint (openssl rand -hex 32)
+
+service: ns-billing-mcp
+
+useDotenv: false
+
+provider:
+  name: scaleway
+  runtime: python314
+  scwRegion: fr-par
+
+package:
+  patterns:
+    - "!node_modules/**"
+    - "!.git/**"
+    - "!**/__pycache__/**"
+    - "!*.pyc"
+    - "!tests/**"
+    - "!.github/**"
+    - "!docs/**"
+    - "!README.md"
+    - "!serverless.yml"
+    # billing/ and the bundled scw_mcp/ must stay in the zip.
+
+functions:
+  fct-billing-mcp:
+    handler: billing/handler.handle
+    privacy: public          # auth via bearer check in the handler
+    httpOption: redirected   # HTTPS only: HTTP -> 301 redirect
+    sandbox: v2
+    memoryLimit: 256
+    minScale: 0              # cost-optimized, cold start accepted
+    maxScale: 2
+    timeout: 60s

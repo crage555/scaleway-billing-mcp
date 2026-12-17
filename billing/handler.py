@@ -1,0 +1,103 @@
+"""Scaleway Billing MCP server — entrypoint for the Serverless Function.
+
+Wires the read-only billing tools (list_invoices, get_invoice) into the
+hardened scw_mcp gateway (JSON-RPC over HTTP POST, Bearer auth, rate limits).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import datetime
+
+from scw_mcp import make_handle
+from scw_mcp.auth import load_token
+from scw_mcp.validate import wrap_result
+
+from . import scw_api
+from .tools import TOOLS
+
+VERSION = "0.1.0"
+SERVER_NAME = "scaleway-billing-mcp"
+
+logging.basicConfig(level=logging.INFO)
+
+
+def call_tool(name: str, arguments: dict, event) -> str | dict | None:
+    """Dispatch a tools/call to the billing backend (read-only)."""
+    if name == "list_invoices":
+        limit, offset = _validated_paging(arguments)
+        started_after = _validated_date(arguments, "started_after")
+        started_before = _validated_date(arguments, "started_before")
+        data = scw_api.list_invoices(
+            limit=limit,
+            offset=offset,
+            started_after=started_after,
+            started_before=started_before,
+        )
+        filters = {"limit": limit, "offset": offset}
+        if started_after:
+            filters["started_after"] = started_after
+        if started_before:
+            filters["started_before"] = started_before
+        return wrap_result(
+            data["invoices"],
+            limit,
+            meta=filters,
+            offset=offset,
+            total=data["total_count"],
+        )
+    if name == "get_invoice":
+        invoice_id = arguments.get("invoice_id")
+        if not isinstance(invoice_id, str) or not invoice_id.strip():
+            raise ValueError("invoice_id must be a non-empty string")
+        invoice = scw_api.get_invoice(invoice_id.strip())
+        return json.dumps(invoice, ensure_ascii=False, indent=2)
+    raise RuntimeError(f"Unknown tool: {name}")
+
+
+def _validated_paging(arguments: dict) -> tuple[int, int]:
+    limit = arguments.get("limit", 20)
+    offset = arguments.get("offset", 0)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise ValueError("limit must be an integer between 1 and 100")
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise ValueError("offset must be a non-negative integer")
+    return limit, offset
+
+
+def _validated_date(arguments: dict, key: str) -> str | None:
+    value = arguments.get(key)
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{key} must be a string (YYYY-MM-DD or RFC 3339)")
+    value = value.strip()
+    if not value:
+        return None
+    if not _is_plausible_date(value):
+        raise ValueError(f"{key} must be YYYY-MM-DD or an RFC 3339 timestamp")
+    return value
+
+
+def _is_plausible_date(value: str) -> bool:
+    for fmt in ("%Y-%m-%d", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S%z"):
+        try:
+            datetime.strptime(value, fmt)
+        except ValueError:
+            continue
+        return True
+    return False
+
+
+def handle(event, context):
+    return make_handle(
+        token=load_token("MCP_TOKEN_BILLING"),
+        tools=TOOLS,
+        server_info={"name": SERVER_NAME, "version": VERSION},
+        call_tool=call_tool,
+        health_info={"function": os.environ.get("SCW_FUNCTION_NAME", SERVER_NAME)},
+        tool_error_classes=(scw_api.BillingApiError, RuntimeError, OSError),
+        value_error_as_result=True,
+    )(event, context)
