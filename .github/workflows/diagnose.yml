@@ -1,0 +1,81 @@
+# One-shot IAM diagnostic for the deploy credentials. Read-mostly: the only
+# write is a harmless PATCH {"redeploy": false} (no code, no env change) on
+# the billing and one hub function, to prove whether update_function is
+# allowed per function. Never prints secret values.
+name: Diagnose deploy IAM
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  NS_BILLING: e67e1224-638e-4f37-bf58-6a664e123d8e
+  FCT_BILLING: 364178e9-99e5-48b6-b8b8-11e1e5a21307
+  FCT_HUB_MAILSEND: 47dffa7c-4027-45e5-ab62-dec572e32358
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+      SCW_PROJECT_ID: ${{ secrets.SCW_DEFAULT_PROJECT_ID || secrets.SCW_PROJECT_ID }}
+      SCW_ORG_ID: ${{ secrets.SCW_ORGANIZATION_ID || secrets.SCW_DEFAULT_ORGANIZATION_ID }}
+    steps:
+      - name: Probe IAM permissions function by function
+        run: |
+          set -u
+          api="https://api.scaleway.com"
+          auth=(-H "Authorization: Bearer $SCW_SECRET_KEY" -H "Content-Type: application/json")
+          echo "== secret presence =="
+          echo "SCW_SECRET_KEY set: $([ -n "$SCW_SECRET_KEY" ] && echo yes || echo NO)"
+          echo "SCW_PROJECT_ID  set: $([ -n "$SCW_PROJECT_ID" ] && echo yes || echo NO)"
+          echo "SCW_ORG_ID      set: $([ -n "$SCW_ORG_ID" ] && echo yes || echo NO)"
+
+          echo "== 1) list namespaces in project =="
+          code=$(curl -s -o /tmp/ns.json -w "%{http_code}" "${auth[@]}" \
+            "$api/functions/v1beta1/regions/fr-par/namespaces?project_id=$SCW_PROJECT_ID")
+          echo "HTTP $code"
+          jq -r '.namespaces[] | "  ns \(.name) (\(.id)) project=\(.project_id)"' /tmp/ns.json 2>/dev/null | head -10
+
+          echo "== 2) billing namespace: which project does it belong to =="
+          code=$(curl -s -o /tmp/nsb.json -w "%{http_code}" "${auth[@]}" \
+            "$api/functions/v1beta1/regions/fr-par/namespaces/$NS_BILLING")
+          echo "HTTP $code"
+          jq -r '"  ns-billing-mcp project=\(.project_id) org=\(.organization_id)"' /tmp/nsb.json 2>/dev/null
+
+          echo "== 3) get billing function =="
+          code=$(curl -s -o /tmp/fb.json -w "%{http_code}" "${auth[@]}" \
+            "$api/functions/v1beta1/regions/fr-par/functions/$FCT_BILLING")
+          echo "HTTP $code"
+          jq -r '"  fct-billing-mcp project=\(.project_id) namespace_id=\(.namespace_id) state=\(.status)"' /tmp/fb.json 2>/dev/null
+
+          echo "== 4) get hub function (mailsend) =="
+          code=$(curl -s -o /tmp/fh.json -w "%{http_code}" "${auth[@]}" \
+            "$api/functions/v1beta1/regions/fr-par/functions/$FCT_HUB_MAILSEND")
+          echo "HTTP $code"
+          jq -r '"  fct-rfour-mailsend project=\(.project_id) namespace_id=\(.namespace_id)"' /tmp/fh.json 2>/dev/null
+
+          echo "== 5) PATCH billing function (update_function, redeploy=false -> no-op) =="
+          code=$(curl -s -o /tmp/pb.json -w "%{http_code}" -X PATCH "${auth[@]}" \
+            -d '{"redeploy": false}' \
+            "$api/functions/v1beta1/regions/fr-par/functions/$FCT_BILLING")
+          echo "HTTP $code"
+          head -c 300 /tmp/pb.json; echo
+
+          echo "== 6) PATCH hub function (update_function, redeploy=false -> no-op) =="
+          code=$(curl -s -o /tmp/ph.json -w "%{http_code}" -X PATCH "${auth[@]}" \
+            -d '{"redeploy": false}' \
+            "$api/functions/v1beta1/regions/fr-par/functions/$FCT_HUB_MAILSEND")
+          echo "HTTP $code"
+          head -c 300 /tmp/ph.json; echo
+
+          echo "== 7) project comparison =="
+          echo "SCW_PROJECT_ID (secret): $SCW_PROJECT_ID"
+          echo "billing ns project:      $(jq -r '.project_id' /tmp/nsb.json 2>/dev/null)"
+          echo "billing fct project:     $(jq -r '.project_id' /tmp/fb.json 2>/dev/null)"
+          echo "hub fct project:         $(jq -r '.project_id' /tmp/fh.json 2>/dev/null)"
