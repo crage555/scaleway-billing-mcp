@@ -1,1 +1,61 @@
 # scaleway-billing-mcp
+
+Read-only **Scaleway Billing MCP server** (invoices) as a Scaleway Serverless
+Function — built on [`scw_mcp`](https://github.com/crage555/scaleway-mcp-common)
+(stdlib-only, hardened MCP-over-HTTP gateway) and deployed via
+[crage555/scaleway-functions-deploy](https://github.com/crage555/scaleway-functions-deploy).
+
+## Phase 1 scope — invoices (read-only)
+
+| Tool | Description |
+| --- | --- |
+| `list_invoices` | List invoices, newest first; filters `started_after` / `started_before` (YYYY-MM-DD or RFC 3339), paging `limit` (1–100, default 20) / `offset` |
+| `get_invoice` | One invoice by UUID incl. details and download URL |
+
+Consumption tools and other products are later phases.
+
+## Architecture
+
+```
+billing/
+  tools.py     MCP tool schemas (inputSchema per tool)
+  scw_api.py   read-only client for api.scaleway.com/billing/v2beta1
+               (TLS 1.2+, cert verification, same-origin redirect protection)
+  handler.py   call_tool dispatcher + make_handle wiring
+```
+
+- **Gateway**: `scw_mcp.make_handle` — JSON-RPC over HTTP POST, timing-safe
+  Bearer auth (`MCP_TOKEN_BILLING`), pre-auth per-IP + per-token rate limits,
+  401/405/413/429/503 hygiene, public `GET /health`,
+  RFC 9728 protected-resource metadata, audit log without plaintext args.
+- **Stdlib only** at runtime (Python ≥ 3.11): the package lands directly in
+  the function zip; no MCP SDK dependency tree.
+- **Backend errors** (`scw_api.BillingApiError`) map to readable JSON-RPC
+  `-32000`; `ValueError` (bad arguments) to `isError` results.
+
+## Deployment
+
+`serverless.yml` is the declarative single source (namespace
+`ns-billing-mcp`, function `fct-billing-mcp`, python314, fr-par). Namespace,
+function and secrets live in the Scaleway Console:
+
+- `SCW_SECRET_KEY` — IAM **application** key with BillingReadOnly
+- `SCW_ORGANIZATION_ID` — scopes invoice queries
+- `MCP_TOKEN_BILLING` — bearer token (`openssl rand -hex 32`)
+
+Repository secrets for the deploy workflow: `SCW_ACCESS_KEY`,
+`SCW_SECRET_KEY`, `SCW_DEFAULT_PROJECT_ID` (optional `SCW_ORGANIZATION_ID`).
+Push to `main` triggers `.github/workflows/deploy.yml`
+(reusable workflow pinned to `v1.4.4`, `bundle:` merges `scw_mcp` at a
+SHA-pinned commit into the zip).
+
+## Development
+
+```bash
+pip install --require-hashes --only-binary=:all: -r requirements-test.txt
+ruff check billing tests && ruff format --check billing tests
+python3 -m pytest tests/ -q
+```
+
+Tests run stdlib-only against a mocked Billing API. CI vendors `scw_mcp` at
+the pinned SHA (see `.github/workflows/test.yml`).
