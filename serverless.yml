@@ -26,8 +26,16 @@ package:
     - "!.github/**"
     - "!docs/**"
     - "!README.md"
+    - "!SECURITY.md"
+    - "!LICENSE"
+    - "!pyproject.toml"
+    - "!ruff.toml"
+    - "!requirements-test.txt"
+    - "!.gitignore"
     - "!serverless.yml"
-    # billing/ and the bundled scw_mcp/ must stay in the zip.
+    - "!serverless.yml.example"
+    # Only billing/ and the bundled scw_mcp/ ship in the function zip
+    # (runtime needs nothing else; all repo metadata stays out).
 
 functions:
   fct-billing-mcp:
