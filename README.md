@@ -59,3 +59,23 @@ python3 -m pytest tests/ -q
 
 Tests run stdlib-only against a mocked Billing API. CI vendors `scw_mcp` at
 the pinned SHA (see `.github/workflows/test.yml`).
+
+## Security
+
+Everything executed or shipped is pinned end to end — see [SECURITY.md](SECURITY.md):
+
+- deploy workflow by tag (`scaleway-functions-deploy@v1.4.4`), `scw_mcp` by
+  commit SHA (deploy bundle **and** CI vendor check fail on drift), actions by
+  commit SHA, test tooling by sha256 (`--require-hashes`)
+- no runtime dependencies (stdlib only); secrets only in GitHub repo secrets
+  and the Scaleway namespace — never in the repo
+- endpoint protection comes from the `scw_mcp` gateway (timing-safe Bearer,
+  pre-auth/per-token rate limits), not from repo visibility — making this repo
+  public later is safe; add a protected deploy environment as soon as a second
+  maintainer has merge access
+
+## Trademarks
+
+Scaleway is a trademark of Scaleway SAS. This project is not affiliated with,
+endorsed, or sponsored by Scaleway. "Scaleway" is used descriptively to indicate
+that this project targets the Scaleway API and Scaleway Serverless Functions.
