@@ -16,4 +16,6 @@ jobs:
     uses: crage555/scaleway-functions-deploy/.github/workflows/deploy.yml@v1.4.4
     secrets: inherit
     with:
-      bundle: "crage555/scaleway-mcp-common@c478f5043a335397721f5c9799c9ecad76f9c9ee"
+      # :scw_mcp — bundle only the package subdir; bundling the repo root
+      # would collide with this repo's LICENSE (deploy.py fails fast).
+      bundle: "crage555/scaleway-mcp-common@c478f5043a335397721f5c9799c9ecad76f9c9ee:scw_mcp"
