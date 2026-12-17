@@ -30,7 +30,7 @@ jobs:
         run: |
           set -u
           api="https://api.scaleway.com"
-          auth=(-H "Authorization: Bearer $SCW_SECRET_KEY" -H "Content-Type: application/json")
+          auth=(-H "X-Auth-Token: $SCW_SECRET_KEY" -H "Content-Type: application/json")
           echo "== secret presence =="
           echo "SCW_SECRET_KEY set: $([ -n "$SCW_SECRET_KEY" ] && echo yes || echo NO)"
           echo "SCW_PROJECT_ID  set: $([ -n "$SCW_PROJECT_ID" ] && echo yes || echo NO)"
@@ -79,3 +79,10 @@ jobs:
           echo "billing ns project:      $(jq -r '.project_id' /tmp/nsb.json 2>/dev/null)"
           echo "billing fct project:     $(jq -r '.project_id' /tmp/fb.json 2>/dev/null)"
           echo "hub fct project:         $(jq -r '.project_id' /tmp/fh.json 2>/dev/null)"
+
+          echo "== 8) header variant check on the billing function =="
+          code=$(curl -s -o /tmp/pv.json -w "%{http_code}" \
+            -H "Authorization: Bearer $SCW_SECRET_KEY" \
+            "$api/functions/v1beta1/regions/fr-par/functions/$FCT_BILLING")
+          echo "Bearer GET billing function: HTTP $code"
+          head -c 200 /tmp/pv.json; echo
