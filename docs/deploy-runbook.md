@@ -1,0 +1,72 @@
+# Deploy runbook — scaleway-billing-mcp
+
+Lessons learned from the phase-1 deployment (2026-12-17). Read this before
+setting up a new consumer repo on the same stack.
+
+## Checklist for a new deployment
+
+1. **Scaleway IAM application** with a policy containing:
+   - `FunctionsFullAccess` (or `FunctionsManager`) scoped to the project —
+     **not** `FunctionsReadOnly`: read rights pass every preflight but
+     `update_function` fails with `{"message":"Not authorized"}` (HTTP 403).
+   - `BillingReadOnly` (organization level) for the invoice API.
+2. **Namespace + function** exist; secrets on the namespace:
+   `SCW_SECRET_KEY`, `SCW_ORGANIZATION_ID`, `MCP_TOKEN_BILLING`.
+3. **GitHub repo secrets**: `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`,
+   `SCW_DEFAULT_PROJECT_ID` (optionally `SCW_ORGANIZATION_ID`).
+4. **Deploy workflow** references `scaleway-functions-deploy@<tag>` and
+   bundles `crage555/scaleway-mcp-common@<sha>:scw_mcp` — the `:scw_mcp`
+   subdir suffix is mandatory for repos with their own `LICENSE` (see below).
+
+## Lessons learned
+
+### 1. IAM: preflight green ≠ deploy green
+The deploy preflight only exercises *read* calls (list namespaces, validate
+key pair, list runtimes). A key with `FunctionsReadOnly` sails through
+preflight and then dies at the first `update_function` with HTTP 403
+`Not authorized`. Symptom map:
+
+| Symptom | Cause |
+| --- | --- |
+| 401 `denied_authentication` / `invalid_argument` | credential invalid/malformed (wrong paste, truncated, header variant — see 3) |
+| 403 `Not authorized` on GET calls | policy principal/scope wrong |
+| 403 `Not authorized` only on PATCH/update | permission set lacks write rights |
+
+### 2. Bundle `:subdir` is mandatory when the repo has a LICENSE
+`bundle: "owner/repo@<sha>"` merges the *whole* bundle repo into the zip root;
+`build_zip` fails fast on collisions (`bundle collision: 'LICENSE' already
+exists in the repo`). Scope to the package: `…@<sha>:scw_mcp`. The deploy
+workflow's zip then contains exactly `billing/` + `scw_mcp/` — nothing else
+(all repo metadata is excluded via `package.patterns`).
+
+### 3. Test with the same auth header as the pipeline
+The Scaleway API accepted `X-Auth-Token: <secret key>` (used by preflight and
+SDK) while `Authorization: Bearer <same key>` was rejected with
+401 `denied_authentication`. When hand-testing IAM with curl, use
+`X-Auth-Token` — a Bearer-based probe can produce misleading 401s.
+
+### 4. Secret keys are shown once — rotate by new credential
+Scaleway displays a secret key only at creation. If a GitHub secret's value is
+suspect (silent paste error), create a *new* API key on the application,
+update the GitHub secret, then revoke the old key. Keys of the same application
+share all policies; per-key permissions do not exist.
+
+### 5. Manually created functions get MCP_PUBLIC_BASE_URL one deploy later
+A function created in the Console has no `domain_name` until its first
+deployment, so the deploy that creates/updates it cannot yet set
+`MCP_PUBLIC_BASE_URL` from its public domain. The *next* deploy sets it
+(existing function-level values are never overwritten). Not fatal — the
+gateway falls back to the Host header — but the RFC 9728 metadata URL is
+correct only after the second deploy.
+
+### 6. GitHub secrets are write-only
+You cannot read a secret back. To identify which principal a repo's deploy key
+belongs to, either swap the secret for a known key and re-deploy (behavioral
+test), or check the Scaleway audit logs (Cockpit → Audit Logs) which record
+the `access_key` of every API call.
+
+## Diagnostics available
+
+- `.github/workflows/diagnose.yml` (manual `workflow_dispatch` only): probes
+  namespace/function reads and no-op PATCHes per function, prints HTTP codes
+  and project IDs — never secret values.
