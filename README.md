@@ -36,18 +36,26 @@ billing/
 ## Deployment
 
 `serverless.yml` is the declarative single source (namespace
-`ns-billing-mcp`, function `fct-billing-mcp`, python314, fr-par). Namespace,
-function and secrets live in the Scaleway Console:
+`ns-billing-mcp`, function `fct-billing-mcp`, python314, fr-par). The function
+zip ships exactly `billing/` + `scw_mcp/` — all repo metadata (LICENSE,
+pyproject, test tooling, docs) is excluded via `package.patterns`.
 
-- `SCW_SECRET_KEY` — IAM **application** key with BillingReadOnly
+Namespace secrets (Scaleway Console → namespace → Settings):
+
+- `SCW_SECRET_KEY` — secret key for the Billing API (BillingReadOnly)
 - `SCW_ORGANIZATION_ID` — scopes invoice queries
 - `MCP_TOKEN_BILLING` — bearer token (`openssl rand -hex 32`)
 
-Repository secrets for the deploy workflow: `SCW_ACCESS_KEY`,
-`SCW_SECRET_KEY`, `SCW_DEFAULT_PROJECT_ID` (optional `SCW_ORGANIZATION_ID`).
+Repository secrets for the deploy workflow: `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`,
+`SCW_DEFAULT_PROJECT_ID` (optional `SCW_ORGANIZATION_ID`). The IAM application
+behind them needs **`FunctionsFullAccess`** (scoped to the project) — read-only
+sets pass every preflight but fail at `update_function` with 403.
+
 Push to `main` triggers `.github/workflows/deploy.yml`
-(reusable workflow pinned to `v1.4.4`, `bundle:` merges `scw_mcp` at a
-SHA-pinned commit into the zip).
+(reusable workflow pinned to `v1.4.4`; `bundle:` merges `scw_mcp` at a
+SHA-pinned commit via the `:scw_mcp` subdir — root bundles collide with this
+repo's `LICENSE`). Setup steps, troubleshooting and lessons learned:
+[docs/deploy-runbook.md](docs/deploy-runbook.md).
 
 ## Development
 

@@ -1,13 +1,11 @@
-# One-shot IAM diagnostic for the deploy credentials. Read-mostly: the only
-# write is a harmless PATCH {"redeploy": false} (no code, no env change) on
-# the billing and one hub function, to prove whether update_function is
+# On-demand IAM diagnostic for the deploy credentials (manual trigger only).
+# Read-mostly: the only writes are harmless PATCH {"redeploy": false} no-ops
+# on the billing and one hub function, to prove whether update_function is
 # allowed per function. Never prints secret values.
 name: Diagnose deploy IAM
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
