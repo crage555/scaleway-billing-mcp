@@ -15,8 +15,8 @@ setting up a new consumer repo on the same stack.
 3. **GitHub repo secrets**: `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`,
    `SCW_DEFAULT_PROJECT_ID` (optionally `SCW_ORGANIZATION_ID`).
 4. **Deploy workflow** references `scaleway-functions-deploy@<tag>` and
-   bundles `crage555/scaleway-mcp-common@<sha>:scw_mcp` — the `:scw_mcp`
-   subdir suffix is mandatory for repos with their own `LICENSE` (see below).
+   bundles the `scaleway-mcp-common` *root* at a SHA-pinned commit (see
+   lesson 2 for why NOT `:scw_mcp`).
 
 ## Lessons learned
 
@@ -32,12 +32,27 @@ preflight and then dies at the first `update_function` with HTTP 403
 | 403 `Not authorized` on GET calls | policy principal/scope wrong |
 | 403 `Not authorized` only on PATCH/update | permission set lacks write rights |
 
-### 2. Bundle `:subdir` is mandatory when the repo has a LICENSE
-`bundle: "owner/repo@<sha>"` merges the *whole* bundle repo into the zip root;
-`build_zip` fails fast on collisions (`bundle collision: 'LICENSE' already
-exists in the repo`). Scope to the package: `…@<sha>:scw_mcp`. The deploy
-workflow's zip then contains exactly `billing/` + `scw_mcp/` — nothing else
-(all repo metadata is excluded via `package.patterns`).
+### 2. Never bundle a Python *package* via `:subdir` — it flattens to the zip root
+`bundle: "owner/repo@<sha>:<subdir>"` merges the **contents** of the subdir
+*individually* into the zip root (`build_zip` walks `b["src"]` with paths
+relative to the subdir) — a Python package directory does not survive. With
+`:scw_mcp` the zip root contained `http.py`, `gateway.py`, `auth.py`, … and no
+`scw_mcp/` package: `scw_mcp/http.py` **shadowed the stdlib `http` package**,
+so the very first `import http.server` (already at worker boot, via the
+runtime's werkzeug) raised `ModuleNotFoundError: No module named
+'http.client'; 'http' is not a package` — the deployed function was "ready" but
+crashed on every request ("Worker failed to boot", envoy 500).
+
+Correct pattern: bundle the **repo root** (`…@<sha>`, no subdir) so
+`scw_mcp/` stays a package, and exclude the consumer's own metadata from the
+zip via `package.patterns` (`!LICENSE`, `!README.md`, `!pyproject.toml`, …) —
+patterns apply to bundle files as well, so the phase-1 `LICENSE` collision
+disappears. Zip then contains exactly `billing/` + `scw_mcp/`.
+
+Rule of thumb: `:subdir` is only safe when the subdir contents are *meant* to
+land at the zip root (e.g. a `handlers/` dir) — never for importable packages,
+and check for stdlib-name shadowing (`http`, `types`, `code`, `json`, `email`,
+`logging`, `unittest`, `collections`, …).
 
 ### 3. Test with the same auth header as the pipeline — and use it in clients
 The Scaleway API accepted `X-Auth-Token: <secret key>` (used by preflight and

@@ -16,6 +16,11 @@ jobs:
     uses: crage555/scaleway-functions-deploy/.github/workflows/deploy.yml@v1.5
     secrets: inherit
     with:
-      # :scw_mcp — bundle only the package subdir; bundling the repo root
-      # would collide with this repo's LICENSE (deploy.py fails fast).
-      bundle: "crage555/scaleway-mcp-common@3375f82e4d1a6dc9d2472a07cb98b751a707d032:scw_mcp"
+      # Root bundle (NOT :scw_mcp): the deploy merges a :subdir bundle's
+      # *contents* into the zip root — scw_mcp/http.py would shadow the stdlib
+      # `http` package and `from scw_mcp import …` would find no package
+      # (worker fails to boot, cf. docs/deploy-runbook.md). The root bundle
+      # keeps scw_mcp/ intact; the phase-1 LICENSE collision is gone because
+      # serverless.yml pattern-excludes this repo's metadata (patterns apply
+      # to bundle files as well).
+      bundle: "crage555/scaleway-mcp-common@3375f82e4d1a6dc9d2472a07cb98b751a707d032"
