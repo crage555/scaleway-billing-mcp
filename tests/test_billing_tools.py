@@ -573,3 +573,60 @@ def test_invoices_partial_flag_forwarded(monkeypatch):
     monkeypatch.setattr(scw_api, "_list_all", fake_all)
     out = json.loads(call_tool("list_invoices", {}, None))
     assert out["warnings"] and "partial result" in out["warnings"][0]
+
+
+def test_readiness_reports_missing_secrets(monkeypatch):
+    from billing.handler import _readiness
+
+    out = _readiness()
+    assert out == {"ready": True}
+
+    monkeypatch.delenv("BILLING_SECRET_KEY")
+    out = _readiness()
+    assert out["ready"] is False
+    assert out["missing_secrets"] == ["BILLING_SECRET_KEY"]
+
+    monkeypatch.delenv("BILLING_ORGANIZATION_ID")
+    monkeypatch.delenv("MCP_TOKEN_BILLING")
+    out = _readiness()
+    assert out["ready"] is False
+    assert set(out["missing_secrets"]) == {
+        "BILLING_SECRET_KEY",
+        "BILLING_ORGANIZATION_ID",
+        "MCP_TOKEN_BILLING",
+    }
+
+
+def test_source_unavailable_on_transport_error(monkeypatch):
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    with pytest.raises(scw_api.SourceUnavailable, match="unreachable"):
+        scw_api.get_invoice(INVOICE["id"])
+
+
+def test_source_unavailable_on_5xx(monkeypatch):
+    import io
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.HTTPError(
+            url, 503, "Service Unavailable", {}, io.BytesIO(b'{"message": "busy"}')
+        )
+
+    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    with pytest.raises(scw_api.SourceUnavailable, match="HTTP 503"):
+        scw_api.get_invoice(INVOICE["id"])
+
+
+def test_4xx_stays_a_tool_error(monkeypatch):
+    import io
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.HTTPError(
+            url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "denied"}')
+        )
+
+    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    with pytest.raises(scw_api.BillingApiError, match="HTTP 403"):
+        scw_api.get_invoice(INVOICE["id"])

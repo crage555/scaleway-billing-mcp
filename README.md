@@ -28,8 +28,11 @@ billing/
 
 - **Gateway**: `scw_mcp.make_handle` — JSON-RPC over HTTP POST, timing-safe
   Bearer auth (`MCP_TOKEN_BILLING`), pre-auth per-IP + per-token rate limits,
-  401/405/413/429/503 hygiene, public `GET /health`,
-  RFC 9728 protected-resource metadata, audit log without plaintext args.
+  401/405/413/429/503 hygiene, public `GET /health`, RFC 9728
+  protected-resource metadata, audit log without plaintext args.
+  `/health` reports readiness (HTTP 503 "degraded" + `missing_secrets` when
+  a namespace secret is absent); backend unavailability (transport errors,
+  Scaleway 5xx) maps to HTTP 503 + `Retry-After` instead of a tool error.
 - **Stdlib only** at runtime (Python ≥ 3.11): the package lands directly in
   the function zip; no MCP SDK dependency tree.
 - **Backend errors** (`scw_api.BillingApiError`) map to readable JSON-RPC
