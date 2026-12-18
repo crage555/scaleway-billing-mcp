@@ -173,6 +173,27 @@ declared via `unavailable_exceptions` → the gateway answers HTTP 503 with
 readable tool error (`-32000`). Transient-failure **retries** on idempotent
 GETs are tracked upstream (scaleway-mcp-common issue #41).
 
+### 13. Fast-moving upstream + CI vendor drift blocks every PR
+The test workflow vendors `scw_mcp` from `main` of `scaleway-mcp-common` and
+fails when HEAD there differs from the pin — a deliberate supply-chain
+guard, with an operational consequence: **every** new PR fails CI (not with
+its own bug, but with `scw_mcp HEAD drifted: <sha>`) whenever upstream moved
+since the last pin bump. Workflow: bump the pin first (deploy `bundle:` +
+test check in one commit), let it merge, then rebase the feature PR — it
+goes green without touching its own code. Pin the **commit** SHA
+(`v1.8` → `8862cf4…`), never the annotated-tag object SHA.
+
+### 14. Actions runner network outages look like repo bugs
+When a workflow fails with `fatal: unable to access 'https://github.com/'
+… Could not connect to server` / HTTP 503 — from `actions/checkout` or the
+vendor `git clone` — that is the **GitHub Actions runner network**, not the
+repo (observed twice on 2026-12-18: clone exit 128, then checkout 503
+across all jobs in a run). Diagnose before touching anything: if the same
+clone works locally, retrigger once after ~60s (new empty commit, or
+"Re-run jobs" in the Actions UI). Do not chase phantom drift failures: the
+drift check prints `scw_mcp HEAD drifted: <sha>` with the actual SHA — an
+infrastructure failure prints git's connection error instead.
+
 ## Diagnostics available
 
 - `.github/workflows/diagnose.yml` (manual `workflow_dispatch` only): probes
