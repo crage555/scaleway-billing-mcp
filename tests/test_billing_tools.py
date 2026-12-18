@@ -28,8 +28,7 @@ INVOICE = {
 
 @pytest.fixture(autouse=True)
 def _creds(monkeypatch):
-    monkeypatch.setenv("SCW_SECRET_KEY", "test-secret-key")
-    monkeypatch.setenv("SCW_ORGANIZATION_ID", "22222222-2222-2222-2222-222222222222")
+    monkeypatch.setenv("BILLING_SECRET_KEY", "test-secret-key")
     monkeypatch.setenv("MCP_TOKEN_BILLING", "t" * 40)
 
 
@@ -163,8 +162,8 @@ def test_api_http_error(monkeypatch):
 
 
 def test_api_missing_secret(monkeypatch):
-    monkeypatch.delenv("SCW_SECRET_KEY")
-    with pytest.raises(scw_api.BillingApiError, match="SCW_SECRET_KEY"):
+    monkeypatch.delenv("BILLING_SECRET_KEY")
+    with pytest.raises(scw_api.BillingApiError, match="BILLING_SECRET_KEY"):
         scw_api.get_invoice(INVOICE["id"])
 
 
@@ -190,7 +189,8 @@ def test_api_injects_auth_and_filters(monkeypatch):
     scw_api.list_invoices(limit=10, started_after="2026-01-01")
     assert seen["auth"] == "test-secret-key"
     assert "started_after=2026-01-01" in seen["url"]
-    assert "organization_id=22222222-2222-2222-2222-222222222222" in seen["url"]
+    # organization scoping removed for now: no organization_id is sent
+    assert "organization_id" not in seen["url"]
 
 
 def test_api_quotes_invoice_id(monkeypatch):

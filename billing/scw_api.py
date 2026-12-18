@@ -2,6 +2,10 @@
 
 All HTTP goes through scw_mcp.http (TLS 1.2+, certificate verification,
 same-origin redirect protection). The secret key is never logged.
+
+Environment variables on the Scaleway namespace must NOT use the reserved
+`SCW_` prefix (platform-rejected), hence BILLING_SECRET_KEY instead of
+SCW_SECRET_KEY.
 """
 
 from __future__ import annotations
@@ -26,11 +30,13 @@ class BillingApiError(RuntimeError):
 
 
 def _auth_headers() -> dict:
-    secret_key = env("SCW_SECRET_KEY")
+    secret_key = env("BILLING_SECRET_KEY")
     if not secret_key:
         raise BillingApiError(
-            "SCW_SECRET_KEY is not set on the namespace - configure it as a "
-            "Scaleway secret (IAM application key with BillingReadOnly)."
+            "BILLING_SECRET_KEY is not set on the namespace - configure it as a "
+            "Scaleway secret (IAM application key with BillingReadOnly). "
+            "Note: env names with the SCW_ prefix are reserved by Scaleway "
+            "and cannot be set on a namespace."
         )
     return {"X-Auth-Token": secret_key}
 
@@ -67,11 +73,12 @@ def list_invoices(
 
     Fetches API pages (100 per page, newest first) until the requested
     offset+limit window is filled, then slices locally.
+
+    Queries are unscoped: the IAM key (BillingReadOnly) already restricts
+    access to its own organization. Organization/project scoping was removed
+    for now to keep the happy path minimal.
     """
     params = {}
-    organization_id = env("SCW_ORGANIZATION_ID")
-    if organization_id:
-        params["organization_id"] = organization_id
     if started_after:
         params["started_after"] = started_after
     if started_before:
