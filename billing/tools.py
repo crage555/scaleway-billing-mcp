@@ -7,8 +7,9 @@ TOOLS = [
         "name": "list_invoices",
         "description": (
             "List Scaleway invoices, newest first. Optional filters: "
-            "started_after / started_before (RFC 3339 or YYYY-MM-DD, invoice "
-            "start date), paging via limit / offset."
+            "started_after / started_before (RFC 3339 or YYYY-MM-DD, "
+            "inclusive bounds on the invoice start date, applied locally), "
+            "paging via limit / offset."
         ),
         "inputSchema": {
             "type": "object",
@@ -26,11 +27,11 @@ TOOLS = [
                 },
                 "started_after": {
                     "type": "string",
-                    "description": "Only invoices starting after this date (YYYY-MM-DD or RFC 3339).",
+                    "description": "Only invoices starting on or after this date (YYYY-MM-DD or RFC 3339).",
                 },
                 "started_before": {
                     "type": "string",
-                    "description": "Only invoices starting before this date (YYYY-MM-DD or RFC 3339).",
+                    "description": "Only invoices starting on or before this date (YYYY-MM-DD or RFC 3339).",
                 },
             },
             "additionalProperties": False,
