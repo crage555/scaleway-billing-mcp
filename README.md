@@ -52,7 +52,7 @@ behind them needs **`FunctionsFullAccess`** (scoped to the project) — read-onl
 sets pass every preflight but fail at `update_function` with 403.
 
 Push to `main` triggers `.github/workflows/deploy.yml`
-(reusable workflow pinned to `v1.4.4`; `bundle:` merges `scw_mcp` at a
+(reusable workflow pinned to `v1.5`; `bundle:` merges `scw_mcp` at a
 SHA-pinned commit via the `:scw_mcp` subdir — root bundles collide with this
 repo's `LICENSE`). Setup steps, troubleshooting and lessons learned:
 [docs/deploy-runbook.md](docs/deploy-runbook.md).
@@ -72,7 +72,7 @@ the pinned SHA (see `.github/workflows/test.yml`).
 
 Everything executed or shipped is pinned end to end — see [SECURITY.md](SECURITY.md):
 
-- deploy workflow by tag (`scaleway-functions-deploy@v1.4.4`), `scw_mcp` by
+- deploy workflow by tag (`scaleway-functions-deploy@v1.5`), `scw_mcp` by
   commit SHA (deploy bundle **and** CI vendor check fail on drift), actions by
   commit SHA, test tooling by sha256 (`--require-hashes`)
 - no runtime dependencies (stdlib only); secrets only in GitHub repo secrets
