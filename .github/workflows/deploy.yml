@@ -18,4 +18,4 @@ jobs:
     with:
       # :scw_mcp — bundle only the package subdir; bundling the repo root
       # would collide with this repo's LICENSE (deploy.py fails fast).
-      bundle: "crage555/scaleway-mcp-common@c478f5043a335397721f5c9799c9ecad76f9c9ee:scw_mcp"
+      bundle: "crage555/scaleway-mcp-common@3375f82e4d1a6dc9d2472a07cb98b751a707d032:scw_mcp"
