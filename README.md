@@ -42,14 +42,20 @@ pyproject, test tooling, docs) is excluded via `package.patterns`.
 
 Namespace secrets (Scaleway Console → namespace → Settings):
 
-- `SCW_SECRET_KEY` — secret key for the Billing API (BillingReadOnly)
-- `SCW_ORGANIZATION_ID` — scopes invoice queries
+- `BILLING_SECRET_KEY` — secret key for the Billing API (BillingReadOnly).
+  **Names with the `SCW_` prefix are reserved** by Scaleway (SDK-standardized
+  variables like `SCW_SECRET_KEY` / `SCW_DEFAULT_ORGANIZATION_ID` are rejected
+  by the namespace environment), hence the non-reserved name.
 - `MCP_TOKEN_BILLING` — bearer token (`openssl rand -hex 32`)
 
+Invoice queries are unscoped: the IAM key (BillingReadOnly) already restricts
+access to its own organization. Optional organization/project scoping was
+removed for now to keep the happy path minimal.
+
 Repository secrets for the deploy workflow: `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`,
-`SCW_DEFAULT_PROJECT_ID` (optional `SCW_ORGANIZATION_ID`). The IAM application
-behind them needs **`FunctionsFullAccess`** (scoped to the project) — read-only
-sets pass every preflight but fail at `update_function` with 403.
+`SCW_DEFAULT_PROJECT_ID`. The IAM application behind them needs
+**`FunctionsFullAccess`** (scoped to the project) — read-only sets pass every
+preflight but fail at `update_function` with 403.
 
 Push to `main` triggers `.github/workflows/deploy.yml`
 (reusable workflow pinned to `v1.5`; `bundle:` merges the
