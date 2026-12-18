@@ -3,8 +3,11 @@
 # exist in the Scaleway Console; deploy.py matches by name and updates by ID.
 #
 # Function secrets live on the NAMESPACE (Console -> Namespace -> Settings):
-#   SCW_SECRET_KEY      secret key of an IAM application with BillingReadOnly
-#   SCW_ORGANIZATION_ID organization ID to scope invoice queries
+#   BILLING_SECRET_KEY  secret key of an IAM application with BillingReadOnly.
+#                      NOTE: names with the reserved SCW_ prefix (e.g.
+#                      SCW_SECRET_KEY, SCW_DEFAULT_ORGANIZATION_ID) are
+#                      rejected by the namespace environment - that is why the
+#                      handler reads BILLING_SECRET_KEY instead.
 #   MCP_TOKEN_BILLING  bearer token for the MCP endpoint (openssl rand -hex 32)
 
 service: ns-billing-mcp
