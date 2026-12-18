@@ -165,6 +165,27 @@ def _is_plausible_date(value: str) -> bool:
     return False
 
 
+def _readiness() -> dict:
+    """Presence check of the namespace secrets (values never leave the env).
+
+    /health reports ready:false + HTTP 503 (status "degraded") when a
+    required secret is missing, so post-deploy smoke checks catch
+    misconfiguration before the first real tool call does.
+    """
+    missing = [
+        name
+        for name in (
+            "MCP_TOKEN_BILLING",
+            "BILLING_SECRET_KEY",
+            "BILLING_ORGANIZATION_ID",
+        )
+        if not os.environ.get(name)
+    ]
+    ready = not missing
+    extra = {"missing_secrets": missing} if missing else {}
+    return {"ready": ready, **extra}
+
+
 def handle(event, context):
     return make_handle(
         token=load_token("MCP_TOKEN_BILLING"),
@@ -172,6 +193,8 @@ def handle(event, context):
         server_info={"name": SERVER_NAME, "version": VERSION},
         call_tool=call_tool,
         health_info={"function": os.environ.get("SCW_FUNCTION_NAME", SERVER_NAME)},
+        readiness=_readiness,
         tool_error_classes=(scw_api.BillingApiError, RuntimeError, OSError),
+        unavailable_exceptions=(scw_api.SourceUnavailable,),
         value_error_as_result=True,
     )(event, context)
