@@ -11,7 +11,8 @@ setting up a new consumer repo on the same stack.
      `update_function` fails with `{"message":"Not authorized"}` (HTTP 403).
    - `BillingReadOnly` (organization level) for the invoice API.
 2. **Namespace + function** exist; secrets on the namespace:
-   `BILLING_SECRET_KEY`, `MCP_TOKEN_BILLING`. **Env names with the `SCW_`
+   `BILLING_SECRET_KEY`, `BILLING_ORGANIZATION_ID`, `MCP_TOKEN_BILLING`.
+   **Env names with the `SCW_`
    prefix are reserved** by Scaleway (SDK-standardized variables such as
    `SCW_SECRET_KEY` or `SCW_DEFAULT_ORGANIZATION_ID` are rejected by the
    namespace environment) — the handler therefore reads `BILLING_SECRET_KEY`
@@ -110,6 +111,19 @@ saved on the namespace and the handler reports it as missing at runtime.
 Fix: use a non-reserved name (`BILLING_SECRET_KEY` here) and read it
 explicitly in the handler — there is no alias the platform accepts. GitHub
 repo secrets are unaffected; only the function's namespace env is restricted.
+
+### 9. Consumption/tax endpoints demand an organization_id
+The Billing API requires `organization_id` (or `project_id`) on
+`GET /consumptions` and `GET /taxes` — unlike `/invoices`, where the IAM
+key's own scoping suffices. `list_discounts` does not require it. Since the
+namespace env cannot carry the reserved `SCW_ORGANIZATION_ID` name (lesson
+8), the handler reads **`BILLING_ORGANIZATION_ID`** (Organization UUID,
+Console → organization settings) and sends it as `organization_id`.
+`billing_period` (YYYY-MM) is optional on both endpoints; the API defaults
+to the current period — `list_discounts` has no period parameter at all.
+Fetches follow the single-slicing pattern from issue #15: all pages are
+collected, the `limit`/`offset` window is applied exactly once by
+`wrap_result`.
 
 ## Diagnostics available
 

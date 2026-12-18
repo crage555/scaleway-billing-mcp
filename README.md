@@ -5,14 +5,15 @@ Function — built on [`scw_mcp`](https://github.com/crage555/scaleway-mcp-commo
 (stdlib-only, hardened MCP-over-HTTP gateway) and deployed via
 [crage555/scaleway-functions-deploy](https://github.com/crage555/scaleway-functions-deploy).
 
-## Phase 1 scope — invoices (read-only)
+## Tools (read-only)
 
 | Tool | Description |
 | --- | --- |
 | `list_invoices` | List invoices, newest first; filters `started_after` / `started_before` (YYYY-MM-DD or RFC 3339), paging `limit` (1–100, default 20) / `offset` |
 | `get_invoice` | One invoice by UUID incl. details and download URL |
-
-Consumption tools and other products are later phases.
+| `list_consumption` | Day-current spend per product for a billing period (`billing_period` YYYY-MM, default: current month) |
+| `list_discounts` | Discount balances (free-tier credit / vouchers): `mode`, `value_used`, `value_remaining` |
+| `list_taxes` | Consumption taxes (rates and values) per billing period (YYYY-MM, default: current month) |
 
 ## Architecture
 
@@ -46,6 +47,9 @@ Namespace secrets (Scaleway Console → namespace → Settings):
   **Names with the `SCW_` prefix are reserved** by Scaleway (SDK-standardized
   variables like `SCW_SECRET_KEY` / `SCW_DEFAULT_ORGANIZATION_ID` are rejected
   by the namespace environment), hence the non-reserved name.
+- `BILLING_ORGANIZATION_ID` — your Organization UUID; required by the
+  consumption and tax endpoints (the API demands organization_id or
+  project_id for those).
 - `MCP_TOKEN_BILLING` — bearer token (`openssl rand -hex 32`)
 
 Invoice queries are unscoped: the IAM key (BillingReadOnly) already restricts

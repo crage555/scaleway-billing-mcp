@@ -8,6 +8,9 @@
 #                      SCW_SECRET_KEY, SCW_DEFAULT_ORGANIZATION_ID) are
 #                      rejected by the namespace environment - that is why the
 #                      handler reads BILLING_SECRET_KEY instead.
+#   BILLING_ORGANIZATION_ID  Organization UUID; required by the consumption
+#                      and tax endpoints (API demands organization_id or
+#                      project_id for those).
 #   MCP_TOKEN_BILLING  bearer token for the MCP endpoint (openssl rand -hex 32)
 
 service: ns-billing-mcp

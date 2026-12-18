@@ -38,6 +38,7 @@ def _invoice_on(start_date: str, number: int) -> dict:
 @pytest.fixture(autouse=True)
 def _creds(monkeypatch):
     monkeypatch.setenv("BILLING_SECRET_KEY", "test-secret-key")
+    monkeypatch.setenv("BILLING_ORGANIZATION_ID", "org-id-123")
     monkeypatch.setenv("MCP_TOKEN_BILLING", "t" * 40)
 
 
@@ -163,12 +164,15 @@ def test_api_list_fetches_all_pages(monkeypatch):
     assert out["total_count"] == 150
 
 
-def _mock_api(invoices, seen=None):
+def _mock_api(items, seen=None, list_key="invoices", pages=None):
     class FakeResp:
         def read(self):
-            return json.dumps(
-                {"invoices": invoices, "total_count": len(invoices)}
-            ).encode()
+            payload = (
+                {list_key: pages["cur"], "total_count": pages["total"]}
+                if pages is not None
+                else {list_key: items, "total_count": len(items)}
+            )
+            return json.dumps(payload).encode()
 
         def __enter__(self):
             return self
@@ -180,6 +184,8 @@ def _mock_api(invoices, seen=None):
         if seen is not None:
             seen["url"] = url
             seen["auth"] = headers["X-Auth-Token"]
+        if pages is not None:
+            pages["cur"] = pages["page2"] if "page=2" in url else pages["page1"]
         return FakeResp()
 
     return fake_open
@@ -311,3 +317,154 @@ def test_api_quotes_invoice_id(monkeypatch):
     monkeypatch.setattr(scw_api, "http_open", fake_open)
     scw_api.get_invoice("abc/../../etc")
     assert "abc%2F..%2F..%2Fetc" in urls[0]
+
+
+CONSUMPTION_ROW = {
+    "product_name": "Instances",
+    "resource_name": "my-server",
+    "sku": "instance_S-C1-2X",
+    "category_name": "Compute",
+    "unit": "GB",
+    "billed_quantity": "42",
+    "value": {"units": "3", "nanos": 500000000, "currency_code": "EUR"},
+}
+
+DISCOUNT_ROW = {
+    "mode": "value",
+    "value_used": {"units": "5", "nanos": 0, "currency_code": "EUR"},
+    "value_remaining": {"units": "25", "nanos": 0, "currency_code": "EUR"},
+}
+
+TAX_ROW = {
+    "description": "VAT",
+    "currency": "EUR",
+    "rate": 0.2,
+    "total_tax_value": {"units": "1", "nanos": 100000000, "currency_code": "EUR"},
+}
+
+
+def test_consumption_envelope_and_params(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(
+        scw_api, "http_open", _mock_api([CONSUMPTION_ROW], seen, "consumptions")
+    )
+    out = json.loads(call_tool("list_consumption", {}, None))
+    assert out["total"] == 1
+    assert out["results"] == [CONSUMPTION_ROW]
+    assert out["filters"] == {"limit": 20, "offset": 0}
+    assert seen["auth"] == "test-secret-key"
+    assert "organization_id=org-id-123" in seen["url"]
+    # default: current period, no billing_period parameter sent
+    assert "billing_period" not in seen["url"]
+
+
+def test_consumption_explicit_period_in_url(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(scw_api, "http_open", _mock_api([], seen, "consumptions"))
+    out = json.loads(
+        call_tool("list_consumption", {"billing_period": "2026-11", "limit": 5}, None)
+    )
+    assert "billing_period=2026-11" in seen["url"]
+    assert out["filters"] == {"limit": 5, "offset": 0, "billing_period": "2026-11"}
+
+
+def test_consumption_offset_window_applied_once(monkeypatch):
+    rows = [dict(CONSUMPTION_ROW, resource_name=f"r{i}") for i in range(3)]
+
+    def fake_list(billing_period=None):
+        assert billing_period is None
+        return {"items": rows, "total_count": 3}
+
+    monkeypatch.setattr(scw_api, "list_consumptions", fake_list)
+    out = json.loads(call_tool("list_consumption", {"limit": 2, "offset": 1}, None))
+    assert [r["resource_name"] for r in out["results"]] == ["r1", "r2"]
+    assert out["truncated"] is False
+
+
+def test_consumption_pagination_across_pages(monkeypatch):
+    pages = {
+        "page1": [{"id": f"a-{i}"} for i in range(100)],
+        "page2": [{"id": f"b-{i}"} for i in range(3)],
+        "total": 103,
+        "cur": None,
+    }
+    monkeypatch.setattr(
+        scw_api, "http_open", _mock_api(None, list_key="consumptions", pages=pages)
+    )
+    out = scw_api.list_consumptions()
+    assert len(out["items"]) == 103
+    assert out["total_count"] == 103
+
+
+def test_consumption_missing_organization(monkeypatch):
+    monkeypatch.delenv("BILLING_ORGANIZATION_ID")
+    monkeypatch.setattr(scw_api, "http_open", _mock_api([], list_key="consumptions"))
+    with pytest.raises(scw_api.BillingApiError, match="BILLING_ORGANIZATION_ID"):
+        scw_api.list_consumptions()
+
+
+def test_discounts_envelope_no_period_no_org(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(
+        scw_api, "http_open", _mock_api([DISCOUNT_ROW], seen, "discounts")
+    )
+    out = json.loads(call_tool("list_discounts", {}, None))
+    assert out["results"] == [DISCOUNT_ROW]
+    # discounts: no billing_period parameter on the endpoint, org optional
+    assert "billing_period" not in seen["url"]
+    assert "organization_id" not in seen["url"]
+
+
+def test_taxes_params_and_envelope(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(scw_api, "http_open", _mock_api([TAX_ROW], seen, "taxes"))
+    out = json.loads(call_tool("list_taxes", {"billing_period": "2026-10"}, None))
+    assert out["results"] == [TAX_ROW]
+    assert out["filters"] == {"limit": 20, "offset": 0, "billing_period": "2026-10"}
+    assert "organization_id=org-id-123" in seen["url"]
+    assert "billing_period=2026-10" in seen["url"]
+
+
+def test_invalid_billing_period_rejected():
+    for bad in ("2026-13", "2026-1", "13/2026", "not-a-period"):
+        with pytest.raises(ValueError):
+            call_tool("list_consumption", {"billing_period": bad}, None)
+    with pytest.raises(ValueError):
+        call_tool("list_taxes", {"billing_period": "2026-13"}, None)
+
+
+def test_future_billing_period_rejected():
+    with pytest.raises(ValueError, match="future"):
+        call_tool("list_consumption", {"billing_period": "2099-01"}, None)
+
+
+def test_consumption_http_error(monkeypatch):
+    import io
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.HTTPError(
+            url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "denied"}')
+        )
+
+    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    with pytest.raises(scw_api.BillingApiError, match="HTTP 403"):
+        scw_api.list_consumptions()
+
+
+def test_tool_schemas_cover_handler_params():
+    """Schema-drift guard: every parameter the handler reads must be declared
+    in the tool's inputSchema, and vice versa (imap-read #43 lesson)."""
+    expected = {
+        "list_invoices": {"limit", "offset", "started_after", "started_before"},
+        "get_invoice": {"invoice_id"},
+        "list_consumption": {"billing_period", "limit", "offset"},
+        "list_discounts": {"limit", "offset"},
+        "list_taxes": {"billing_period", "limit", "offset"},
+    }
+    from billing.tools import TOOLS
+
+    for tool in TOOLS:
+        declared = set(tool["inputSchema"]["properties"])
+        assert declared == expected[tool["name"]], tool["name"]
+        assert tool["inputSchema"].get("additionalProperties") is False, tool["name"]
+    assert set(expected) == {t["name"] for t in TOOLS}
