@@ -158,6 +158,21 @@ curl -s -X POST $B/ -H "Authorization: Bearer $TOKEN" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
+### 12. Readiness + unavailability wiring
+`/health` is only a real smoke check if it verifies configuration: the
+handler wires a `readiness` callback that checks the **presence** of the
+namespace secrets (`MCP_TOKEN_BILLING`, `BILLING_SECRET_KEY`,
+`BILLING_ORGANIZATION_ID` — values never leave the env). Missing secret →
+HTTP 503, `"status": "degraded"`, `missing_secrets` list. Post-deploy, the
+Lesson 11 smoke check (`curl /health`) now catches misconfiguration before
+the first user tool call.
+Backend unavailability is a **transport condition, not a tool failure**:
+`scw_api.SourceUnavailable` (URLError/timeout/OSError, Scaleway 5xx) is
+declared via `unavailable_exceptions` → the gateway answers HTTP 503 with
+`Retry-After` so clients know to retry later; 4xx from the API stays a
+readable tool error (`-32000`). Transient-failure **retries** on idempotent
+GETs are tracked upstream (scaleway-mcp-common issue #41).
+
 ## Diagnostics available
 
 - `.github/workflows/diagnose.yml` (manual `workflow_dispatch` only): probes

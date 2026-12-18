@@ -35,6 +35,12 @@ class BillingApiError(RuntimeError):
     """Backend (Scaleway Billing API) error with a readable message."""
 
 
+class SourceUnavailable(OSError):
+    """Backend unreachable or answered 5xx - the gateway maps this to
+    HTTP 503 + Retry-After (unavailable_exceptions), so clients know to
+    retry later instead of treating it as a tool failure."""
+
+
 def _auth_headers() -> dict:
     secret_key = env("BILLING_SECRET_KEY")
     if not secret_key:
@@ -55,13 +61,19 @@ def _get_json(path: str, params: dict | None = None) -> dict:
         with http_open(url, TIMEOUT_S, headers=_auth_headers()) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
+        if 500 <= exc.code <= 599:
+            # transient backend unavailability -> 503 + Retry-After, not a
+            # tool error; the message carries no internal details
+            raise SourceUnavailable(
+                f"Scaleway Billing API unavailable (HTTP {exc.code}) for {path}"
+            ) from None
         body = exc.read().decode("utf-8", "replace")[:300]
         raise BillingApiError(
             f"Scaleway Billing API returned HTTP {exc.code} for {path}: {body}"
         ) from None
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise BillingApiError(
-            f"Scaleway Billing API unreachable for {path}: {exc}"
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise SourceUnavailable(
+            f"Scaleway Billing API unreachable for {path}"
         ) from None
     except json.JSONDecodeError:
         raise BillingApiError(
