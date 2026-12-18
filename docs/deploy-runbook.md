@@ -196,6 +196,7 @@ infrastructure failure prints git's connection error instead.
 
 ## Diagnostics available
 
-- `.github/workflows/diagnose.yml` (manual `workflow_dispatch` only): probes
-  namespace/function reads and no-op PATCHes per function, prints HTTP codes
-  and project IDs — never secret values.
+- `.github/workflows/diagnose.yml` (manual `workflow_dispatch` only): derives
+  the namespace/function by NAME from the project listing (no account-specific
+  IDs in the repo), probes reads and a no-op PATCH, prints HTTP codes only —
+  never secret values, UUIDs or org/project IDs.

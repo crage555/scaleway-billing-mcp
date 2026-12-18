@@ -29,7 +29,7 @@ Out of scope:
 Everything this repo executes or ships is pinned:
 
 - **Reusable deploy workflow**: referenced by tag
-  (`crage555/scaleway-functions-deploy@v1.4.4`) — never `@main`. Bump tags
+  (`crage555/scaleway-functions-deploy@v1.5`) — never `@main`. Bump tags
   deliberately and read their changes first.
 - **`scw_mcp` bundle**: merged into the function zip at a **40-char commit
   SHA** (`bundle: crage555/scaleway-mcp-common@<sha>` in
@@ -63,9 +63,12 @@ Secrets never live in this repository. Two layers:
   **application** (not a user) with the smallest workable scope
   (Serverless Functions manage + BillingReadOnly in this project only).
 - **Scaleway namespace secrets** (Console → Namespace → Settings):
-  `SCW_SECRET_KEY` (billing API access of the function),
-  `SCW_ORGANIZATION_ID`, `MCP_TOKEN_BILLING` (bearer token for the MCP
-  endpoint, `openssl rand -hex 32`).
+  `BILLING_SECRET_KEY` (billing API access of the function),
+  `BILLING_ORGANIZATION_ID` (required by the consumption/tax endpoints),
+  `MCP_TOKEN_BILLING` (bearer token for the MCP endpoint,
+  `openssl rand -hex 32`). The `SCW_` prefix is reserved on the Scaleway
+  namespace environment and rejected by the platform — hence the
+  non-reserved `BILLING_*` names (deploy-runbook lesson 8).
 
 The MCP endpoint is public by design (Scaleway Functions privacy `public`);
 its protection is the timing-safe Bearer check plus the pre-auth and
