@@ -1,7 +1,9 @@
 # On-demand IAM diagnostic for the deploy credentials (manual trigger only).
-# Read-mostly: the only writes are harmless PATCH {"redeploy": false} no-ops
-# on the billing and one hub function, to prove whether update_function is
-# allowed per function. Never prints secret values.
+# Generic: resolves the billing namespace/function by NAME from the project
+# listing - no account-specific UUIDs in the repo. Read-mostly: the only
+# write is a harmless PATCH {"redeploy": false} no-op on the billing
+# function, to prove whether update_function is allowed. Never prints
+# secret values, UUIDs or org/project IDs.
 name: Diagnose deploy IAM
 
 on:
@@ -11,9 +13,9 @@ permissions:
   contents: read
 
 env:
-  NS_BILLING: e67e1224-638e-4f37-bf58-6a664e123d8e
-  FCT_BILLING: 364178e9-99e5-48b6-b8b8-11e1e5a21307
-  FCT_HUB_MAILSEND: 47dffa7c-4027-45e5-ab62-dec572e32358
+  # Must match serverless.yml (the deploy workflow matches by name too)
+  NS_NAME: ns-billing-mcp
+  FCT_NAME: fct-billing-mcp
 
 jobs:
   diagnose:
@@ -23,62 +25,50 @@ jobs:
       SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
       SCW_PROJECT_ID: ${{ secrets.SCW_DEFAULT_PROJECT_ID }}
     steps:
-      - name: Probe IAM permissions function by function
+      - name: Probe IAM permissions (resolve by name, print no IDs)
         run: |
           set -u
           api="https://api.scaleway.com"
           auth=(-H "X-Auth-Token: $SCW_SECRET_KEY" -H "Content-Type: application/json")
+
           echo "== secret presence =="
           echo "SCW_SECRET_KEY set: $([ -n "$SCW_SECRET_KEY" ] && echo yes || echo NO)"
           echo "SCW_PROJECT_ID  set: $([ -n "$SCW_PROJECT_ID" ] && echo yes || echo NO)"
 
-          echo "== 1) list namespaces in project =="
+          echo "== 1) list namespaces in project, resolve '$NS_NAME' by name =="
           code=$(curl -s -o /tmp/ns.json -w "%{http_code}" "${auth[@]}" \
             "$api/functions/v1beta1/regions/fr-par/namespaces?project_id=$SCW_PROJECT_ID")
           echo "HTTP $code"
-          jq -r '.namespaces[] | "  ns \(.name) (\(.id)) project=\(.project_id)"' /tmp/ns.json 2>/dev/null | head -10
+          jq -r '"  ns " + .name' /tmp/ns.json 2>/dev/null | head -10
+          ns_id=$(jq -r --arg name "$NS_NAME" \
+            '.namespaces[] | select(.name == $name) | .id' /tmp/ns.json 2>/dev/null)
+          if [ -z "$ns_id" ] || [ "$ns_id" = "null" ]; then
+            echo "namespace '$NS_NAME' not found in project - abort"; exit 1
+          fi
+          echo "namespace resolved: yes"
 
-          echo "== 2) billing namespace: which project does it belong to =="
-          code=$(curl -s -o /tmp/nsb.json -w "%{http_code}" "${auth[@]}" \
-            "$api/functions/v1beta1/regions/fr-par/namespaces/$NS_BILLING")
+          echo "== 2) list functions in the namespace, resolve '$FCT_NAME' by name =="
+          code=$(curl -s -o /tmp/fns.json -w "%{http_code}" "${auth[@]}" \
+            "$api/functions/v1beta1/regions/fr-par/namespaces/$ns_id/functions")
           echo "HTTP $code"
-          jq -r '"  ns-billing-mcp project=\(.project_id) org=\(.organization_id)"' /tmp/nsb.json 2>/dev/null
+          jq -r '"  fct " + .name + " state=" + (.status // "?")' /tmp/fns.json 2>/dev/null
+          fct_id=$(jq -r --arg name "$FCT_NAME" \
+            '.functions[] | select(.name == $name) | .id' /tmp/fns.json 2>/dev/null)
+          if [ -z "$fct_id" ] || [ "$fct_id" = "null" ]; then
+            echo "function '$FCT_NAME' not found in namespace - abort"; exit 1
+          fi
+          echo "function resolved: yes"
 
-          echo "== 3) get billing function =="
-          code=$(curl -s -o /tmp/fb.json -w "%{http_code}" "${auth[@]}" \
-            "$api/functions/v1beta1/regions/fr-par/functions/$FCT_BILLING")
-          echo "HTTP $code"
-          jq -r '"  fct-billing-mcp project=\(.project_id) namespace_id=\(.namespace_id) state=\(.status)"' /tmp/fb.json 2>/dev/null
-
-          echo "== 4) get hub function (mailsend) =="
-          code=$(curl -s -o /tmp/fh.json -w "%{http_code}" "${auth[@]}" \
-            "$api/functions/v1beta1/regions/fr-par/functions/$FCT_HUB_MAILSEND")
-          echo "HTTP $code"
-          jq -r '"  fct-rfour-mailsend project=\(.project_id) namespace_id=\(.namespace_id)"' /tmp/fh.json 2>/dev/null
-
-          echo "== 5) PATCH billing function (update_function, redeploy=false -> no-op) =="
+          echo "== 3) PATCH billing function (update_function, redeploy=false -> no-op) =="
           code=$(curl -s -o /tmp/pb.json -w "%{http_code}" -X PATCH "${auth[@]}" \
             -d '{"redeploy": false}' \
-            "$api/functions/v1beta1/regions/fr-par/functions/$FCT_BILLING")
+            "$api/functions/v1beta1/regions/fr-par/functions/$fct_id")
           echo "HTTP $code"
-          head -c 300 /tmp/pb.json; echo
+          jq -r '.message // "ok"' /tmp/pb.json 2>/dev/null | head -c 200; echo
 
-          echo "== 6) PATCH hub function (update_function, redeploy=false -> no-op) =="
-          code=$(curl -s -o /tmp/ph.json -w "%{http_code}" -X PATCH "${auth[@]}" \
-            -d '{"redeploy": false}' \
-            "$api/functions/v1beta1/regions/fr-par/functions/$FCT_HUB_MAILSEND")
-          echo "HTTP $code"
-          head -c 300 /tmp/ph.json; echo
-
-          echo "== 7) project comparison =="
-          echo "SCW_PROJECT_ID (secret): $SCW_PROJECT_ID"
-          echo "billing ns project:      $(jq -r '.project_id' /tmp/nsb.json 2>/dev/null)"
-          echo "billing fct project:     $(jq -r '.project_id' /tmp/fb.json 2>/dev/null)"
-          echo "hub fct project:         $(jq -r '.project_id' /tmp/fh.json 2>/dev/null)"
-
-          echo "== 8) header variant check on the billing function =="
+          echo "== 4) header variant check on the billing function =="
           code=$(curl -s -o /tmp/pv.json -w "%{http_code}" \
             -H "Authorization: Bearer $SCW_SECRET_KEY" \
-            "$api/functions/v1beta1/regions/fr-par/functions/$FCT_BILLING")
+            "$api/functions/v1beta1/regions/fr-par/functions/$fct_id")
           echo "Bearer GET billing function: HTTP $code"
-          head -c 200 /tmp/pv.json; echo
+          jq -r '.message // "ok"' /tmp/pv.json 2>/dev/null | head -c 200; echo
