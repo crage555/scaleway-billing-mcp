@@ -125,6 +125,18 @@ Fetches follow the single-slicing pattern from issue #15: all pages are
 collected, the `limit`/`offset` window is applied exactly once by
 `wrap_result`.
 
+### 10. Bound every page loop (60s function timeout, 256 MB)
+The function runs with `timeout: 60s` and `memoryLimit: 256`. A page loop
+with a 15s per-request timeout can trivially exceed the function budget on
+large accounts — the platform then kills the function (client sees 502)
+instead of a clean 503. Rule: tools without local filtering stop fetching as
+soon as `offset + limit` rows are collected (`needed` in `_list_all`); every
+loop additionally honors `FETCH_BUDGET_S` (40s elapsed guard) and
+`MAX_TOTAL_ITEMS` (1000-row memory cap). A cut-short fetch returns
+`partial: True` and the handler adds an envelope `warnings` entry — never
+return silently incomplete data. `total_count` for early-stop tools comes
+from the API (true overall total), so `truncated` stays honest.
+
 ## Diagnostics available
 
 - `.github/workflows/diagnose.yml` (manual `workflow_dispatch` only): probes

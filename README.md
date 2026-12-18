@@ -34,6 +34,13 @@ billing/
   the function zip; no MCP SDK dependency tree.
 - **Backend errors** (`scw_api.BillingApiError`) map to readable JSON-RPC
   `-32000`; `ValueError` (bad arguments) to `isError` results.
+- **Fetch guards** (performance/memory): list tools without local filtering
+  (`list_consumption`, `list_discounts`, `list_taxes`) fetch only the pages
+  needed for the requested `offset+limit` window; every fetch loop is bounded
+  by a 40s budget and a 1000-item cap — a cut-short scan is flagged with a
+  `warnings` entry in the response envelope instead of silently lying.
+  `list_invoices` scans all pages only when date filters are set (the API
+  ignores them; filtering is local).
 
 ## Deployment
 

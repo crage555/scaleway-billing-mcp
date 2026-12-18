@@ -45,6 +45,7 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
         return wrap_result(
             data["invoices"],
             limit,
+            warnings=_partial_warning(data),
             meta=filters,
             offset=offset,
             total=data["total_count"],
@@ -58,31 +59,56 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
     if name == "list_consumption":
         limit, offset = _validated_paging(arguments)
         billing_period = _validated_billing_period(arguments)
-        data = scw_api.list_consumptions(billing_period)
+        data = scw_api.list_consumptions(billing_period, offset=offset, limit=limit)
         filters = {"limit": limit, "offset": offset}
         if billing_period:
             filters["billing_period"] = billing_period
         return wrap_result(
-            data["items"], limit, meta=filters, offset=offset, total=data["total_count"]
+            data["items"],
+            limit,
+            warnings=_partial_warning(data),
+            meta=filters,
+            offset=offset,
+            total=data["total_count"],
         )
     if name == "list_discounts":
         limit, offset = _validated_paging(arguments)
-        data = scw_api.list_discounts()
+        data = scw_api.list_discounts(offset=offset, limit=limit)
         filters = {"limit": limit, "offset": offset}
         return wrap_result(
-            data["items"], limit, meta=filters, offset=offset, total=data["total_count"]
+            data["items"],
+            limit,
+            warnings=_partial_warning(data),
+            meta=filters,
+            offset=offset,
+            total=data["total_count"],
         )
     if name == "list_taxes":
         limit, offset = _validated_paging(arguments)
         billing_period = _validated_billing_period(arguments)
-        data = scw_api.list_taxes(billing_period)
+        data = scw_api.list_taxes(billing_period, offset=offset, limit=limit)
         filters = {"limit": limit, "offset": offset}
         if billing_period:
             filters["billing_period"] = billing_period
         return wrap_result(
-            data["items"], limit, meta=filters, offset=offset, total=data["total_count"]
+            data["items"],
+            limit,
+            warnings=_partial_warning(data),
+            meta=filters,
+            offset=offset,
+            total=data["total_count"],
         )
     raise RuntimeError(f"Unknown tool: {name}")
+
+
+def _partial_warning(data: dict) -> list | None:
+    """Envelope warning when the fetch budget or item cap cut the scan short."""
+    if data.get("partial"):
+        return [
+            "partial result: item cap (1000) or fetch budget (40s) reached - "
+            "the response may be incomplete; narrow the window or page further"
+        ]
+    return None
 
 
 def _validated_billing_period(arguments: dict) -> str | None:
