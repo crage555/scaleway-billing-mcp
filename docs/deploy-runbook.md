@@ -85,6 +85,17 @@ belongs to, either swap the secret for a known key and re-deploy (behavioral
 test), or check the Scaleway audit logs (Cockpit → Audit Logs) which record
 the `access_key` of every API call.
 
+### 7. Never use relative imports in the handler module
+The Scaleway runtime loads the handler file *by path*, not as a package
+member. Relative imports (`from . import …`) then raise "attempted relative
+import with no known parent package" at runtime — the deploy reports ready,
+but every request fails with "Function Handler does not exist, check that you
+provided the right HANDLER parameter". Pytest does not catch this, because it
+imports the module properly as a package member. Fix: absolute imports
+(`from billing import scw_api`) — they work in both loading modes.
+Regression guard: `tests/test_standalone_handler.py` loads the handler the
+same way the runtime does.
+
 ## Diagnostics available
 
 - `.github/workflows/diagnose.yml` (manual `workflow_dispatch` only): probes
