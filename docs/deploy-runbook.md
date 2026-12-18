@@ -137,6 +137,27 @@ loop additionally honors `FETCH_BUDGET_S` (40s elapsed guard) and
 return silently incomplete data. `total_count` for early-stop tools comes
 from the API (true overall total), so `truncated` stays honest.
 
+### 11. Connecting Vibe: OAuth discovery vs. static Bearer
+Vibe follows the RFC 9728 fallback (resource = own AS) and fetches the
+`.well-known` documents; the "static Bearer only" AS metadata (upstream
+issue #30, fixed in `scw_mcp` v1.6) resolves the transport error, but the
+client's automatic auth negotiation may still not settle on the static
+token. Fix on the client side: enforce Bearer authentication manually in
+the connector configuration. Verified live 2026-12-18 (connector lists all
+5 tools, `list_consumption` works end to end).
+
+Smoke checks against the deployed function (no token needed):
+
+```bash
+B=https://<ns>-<function>.functions.fnc.fr-par.scw.cloud
+curl -s $B/health                                   # 200 {"status": "healthy", ...}
+curl -s $B/.well-known/oauth-protected-resource    # 200, resource + bearer_methods
+curl -s -X POST $B/ -d '{}'                        # 401 + WWW-Authenticate: Bearer
+curl -s -X POST $B/ -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
 ## Diagnostics available
 
 - `.github/workflows/diagnose.yml` (manual `workflow_dispatch` only): probes
