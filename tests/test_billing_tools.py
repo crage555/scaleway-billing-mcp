@@ -371,9 +371,9 @@ def test_consumption_explicit_period_in_url(monkeypatch):
 def test_consumption_offset_window_applied_once(monkeypatch):
     rows = [dict(CONSUMPTION_ROW, resource_name=f"r{i}") for i in range(3)]
 
-    def fake_list(billing_period=None):
+    def fake_list(billing_period=None, offset=0, limit=20):
         assert billing_period is None
-        return {"items": rows, "total_count": 3}
+        return {"items": rows, "total_count": 3, "partial": False}
 
     monkeypatch.setattr(scw_api, "list_consumptions", fake_list)
     out = json.loads(call_tool("list_consumption", {"limit": 2, "offset": 1}, None))
@@ -381,19 +381,45 @@ def test_consumption_offset_window_applied_once(monkeypatch):
     assert out["truncated"] is False
 
 
-def test_consumption_pagination_across_pages(monkeypatch):
+def test_consumption_fetches_only_needed_pages(monkeypatch):
+    """Early stop (issue #20): a small window must not fetch every page."""
+    urls = []
     pages = {
         "page1": [{"id": f"a-{i}"} for i in range(100)],
         "page2": [{"id": f"b-{i}"} for i in range(3)],
         "total": 103,
         "cur": None,
     }
-    monkeypatch.setattr(
-        scw_api, "http_open", _mock_api(None, list_key="consumptions", pages=pages)
-    )
-    out = scw_api.list_consumptions()
-    assert len(out["items"]) == 103
+
+    class FakeResp:
+        def read(self):
+            return json.dumps(
+                {"consumptions": pages["cur"], "total_count": pages["total"]}
+            ).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        urls.append(url)
+        pages["cur"] = pages["page2"] if "page=2" in url else pages["page1"]
+        return FakeResp()
+
+    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    out = scw_api.list_consumptions(offset=0, limit=5)
+    # 5 rows needed -> page 1 (100 rows) suffices, page 2 never fetched
+    assert len(out["items"]) == 100
     assert out["total_count"] == 103
+    assert out["partial"] is False
+    assert all("page=2" not in u for u in urls)
+
+    urls.clear()
+    out = scw_api.list_consumptions(offset=50, limit=100)
+    assert len(out["items"]) == 103
+    assert any("page=2" in u for u in urls)
 
 
 def test_consumption_missing_organization(monkeypatch):
@@ -468,3 +494,82 @@ def test_tool_schemas_cover_handler_params():
         assert declared == expected[tool["name"]], tool["name"]
         assert tool["inputSchema"].get("additionalProperties") is False, tool["name"]
     assert set(expected) == {t["name"] for t in TOOLS}
+
+
+def _paged_mock(monkeypatch, pages, list_key):
+    class FakeResp:
+        def read(self):
+            return json.dumps(
+                {list_key: pages["cur"], "total_count": pages["total"]}
+            ).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        pages["cur"] = pages["page2"] if "page=2" in url else pages["page1"]
+        return FakeResp()
+
+    monkeypatch.setattr(scw_api, "http_open", fake_open)
+
+
+def test_consumption_fetch_budget_marks_partial(monkeypatch):
+    """Elapsed guard: stop before the 60s function timeout, mark partial."""
+    pages = {
+        "page1": [{"id": f"a-{i}"} for i in range(100)],
+        "page2": [{"id": f"b-{i}"} for i in range(100)],
+        "total": 500,
+        "cur": None,
+    }
+    _paged_mock(monkeypatch, pages, "consumptions")
+    monkeypatch.setattr(scw_api, "FETCH_BUDGET_S", -1.0)
+    out = scw_api.list_consumptions(offset=0, limit=500)
+    assert len(out["items"]) == 100
+    assert out["partial"] is True
+    assert out["total_count"] == 500
+
+
+def test_consumption_item_cap_marks_partial(monkeypatch):
+    """Memory cap: at most MAX_TOTAL_ITEMS rows collected per call."""
+    pages = {
+        "page1": [{"id": f"a-{i}"} for i in range(100)],
+        "page2": [{"id": f"b-{i}"} for i in range(100)],
+        "total": 3000,
+        "cur": None,
+    }
+    _paged_mock(monkeypatch, pages, "consumptions")
+    monkeypatch.setattr(scw_api, "MAX_TOTAL_ITEMS", 150)
+    out = scw_api.list_consumptions(offset=0, limit=3000)
+    assert len(out["items"]) == 200
+    assert out["partial"] is True
+    assert out["total_count"] == 3000
+
+
+def test_partial_fetch_adds_envelope_warning(monkeypatch):
+    def fake_list(billing_period=None, offset=0, limit=20):
+        return {"items": [CONSUMPTION_ROW], "total_count": 99, "partial": True}
+
+    monkeypatch.setattr(scw_api, "list_consumptions", fake_list)
+    out = json.loads(call_tool("list_consumption", {}, None))
+    assert out["warnings"]
+    assert "partial result" in out["warnings"][0]
+    assert out["total"] == 99
+
+
+def test_invoices_partial_flag_forwarded(monkeypatch):
+    """list_invoices (full scan) also honors budget/cap partial marking."""
+    monkeypatch.setattr(
+        scw_api,
+        "http_open",
+        _mock_api([_invoice_on("2026-10-01T00:00:00Z", 1)], list_key="invoices"),
+    )
+
+    def fake_all(path, params, list_key, needed=None):
+        return {"items": [INVOICE], "total_count": 99, "partial": True}
+
+    monkeypatch.setattr(scw_api, "_list_all", fake_all)
+    out = json.loads(call_tool("list_invoices", {}, None))
+    assert out["warnings"] and "partial result" in out["warnings"][0]
