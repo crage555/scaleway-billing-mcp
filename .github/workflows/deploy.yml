@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   deploy:
-    uses: crage555/scaleway-functions-deploy/.github/workflows/deploy.yml@v1.4.4
+    uses: crage555/scaleway-functions-deploy/.github/workflows/deploy.yml@v1.5
     secrets: inherit
     with:
       # :scw_mcp — bundle only the package subdir; bundling the repo root
