@@ -121,6 +121,12 @@ as a package — `package.patterns` exclude this repo's metadata from the zip,
 so nothing collides). Setup steps, troubleshooting and lessons learned:
 [docs/deploy-runbook.md](docs/deploy-runbook.md).
 
+**Known future optimization:** `scw_mcp` v1.8 ships `fetch_many`, a keep-alive
+session for sequential GETs (one TLS handshake per flow instead of one per
+request). The page loops in `scw_api._list_all` still use per-request
+`http_open`; adopting `fetch_many` would cut N-1 handshakes per multi-page
+tool call — worth doing once multi-page responses are the norm.
+
 ## Development
 
 ```bash
