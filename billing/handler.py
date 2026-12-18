@@ -1,7 +1,8 @@
 """Scaleway Billing MCP server — entrypoint for the Serverless Function.
 
-Wires the read-only billing tools (list_invoices, get_invoice) into the
-hardened scw_mcp gateway (JSON-RPC over HTTP POST, Bearer auth, rate limits).
+Wires the read-only billing tools (list_invoices, get_invoice,
+list_consumption, list_discounts, list_taxes) into the hardened scw_mcp
+gateway (JSON-RPC over HTTP POST, Bearer auth, rate limits).
 """
 
 from __future__ import annotations
