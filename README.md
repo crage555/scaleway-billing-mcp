@@ -1,6 +1,7 @@
 # scaleway-billing-mcp
 
-Read-only **Scaleway Billing MCP server** (invoices) as a Scaleway Serverless
+Read-only **Scaleway Billing MCP server** (invoices and consumption) as a
+Scaleway Serverless
 Function — built on [`scw_mcp`](https://github.com/crage555/scaleway-mcp-common)
 (stdlib-only, hardened MCP-over-HTTP gateway) and deployed via
 [crage555/scaleway-functions-deploy](https://github.com/crage555/scaleway-functions-deploy).
