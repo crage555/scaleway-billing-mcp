@@ -38,6 +38,9 @@ Everything this repo executes or ships is pinned:
   tests refuse to run against a different version than what gets deployed.
   To upgrade: bump both SHAs (deploy `bundle:` and test workflow check) in
   the same commit.
+  When bumping to an upstream release tag, resolve the tag to its commit
+  first (`git rev-parse <tag>^{commit}`): annotated tags have their own
+  object SHA, which is NOT a commit SHA and fails the vendor drift check.
 - **GitHub Actions**: pinned to commit SHAs (e.g. `actions/checkout@3d3c42e…`).
   Bump only after reviewing the upstream diff.
 - **Test tooling**: `requirements-test.txt` installs pytest and ruff with
