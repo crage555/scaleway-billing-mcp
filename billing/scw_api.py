@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import urllib.error
 import urllib.parse
 from datetime import date, datetime
@@ -24,6 +25,10 @@ _log = logging.getLogger(__name__)
 API_BASE = "https://api.scaleway.com/billing/v2beta1"
 TIMEOUT_S = 15
 MAX_PAGE_SIZE = 100
+# fetch guards (issue #20): the function runs with a 60s timeout and
+# 256 MB; a page loop must never exceed either
+FETCH_BUDGET_S = 40.0
+MAX_TOTAL_ITEMS = 1000
 
 
 class BillingApiError(RuntimeError):
@@ -86,35 +91,83 @@ def _invoice_start_date(invoice: dict, invoice_id: str) -> date:
     return _parse_date(value, "start_date")
 
 
+def _list_all(
+    path: str,
+    params: dict,
+    list_key: str,
+    needed: int | None = None,
+) -> dict:
+    """Fetch pages until enough rows are collected.
+
+    Stops as soon as `needed` (offset + limit) rows are collected when
+    `needed` is given (early stop for tools without local filtering), or
+    after the last page otherwise (full scan for local filtering). Two
+    guards bound the worst case against the 60s function timeout and the
+    256 MB memory limit:
+
+    - FETCH_BUDGET_S: stop fetching further pages once elapsed; the result
+      is marked partial and the handler adds an envelope warning.
+    - MAX_TOTAL_ITEMS: hard cap on collected rows per call, same partial
+      marking.
+
+    Returns {'items': [...], 'total_count': int, 'partial': bool}.
+    total_count is the API's overall total (from the first page), not the
+    number of collected rows; the limit/offset window is applied exactly
+    once by wrap_result in the handler (issue #15 lesson).
+    """
+    collected: list = []
+    total_count = None
+    partial = False
+    page = 1
+    start = time.monotonic()
+    while True:
+        data = _get_json(path, {**params, "page": page, "page_size": MAX_PAGE_SIZE})
+        items = data.get(list_key)
+        if not isinstance(items, list):
+            raise BillingApiError(
+                f"Unexpected Billing API response: missing '{list_key}' list."
+            )
+        if total_count is None:
+            total_count = data.get("total_count", len(items))
+        collected.extend(items)
+        if needed is not None and len(collected) >= needed:
+            break
+        if len(items) < MAX_PAGE_SIZE:
+            break
+        if len(collected) >= MAX_TOTAL_ITEMS:
+            partial = True
+            break
+        if time.monotonic() - start > FETCH_BUDGET_S:
+            partial = True
+            break
+        page += 1
+    return {
+        "items": collected,
+        "total_count": total_count if total_count is not None else len(collected),
+        "partial": partial,
+    }
+
+
 def list_invoices(
     started_after: str | None = None,
     started_before: str | None = None,
 ) -> dict:
-    """List invoices; returns {'invoices': [...], 'total_count': int}.
+    """List invoices; returns {'invoices': [...], 'total_count': int, 'partial': bool}.
 
     The Scaleway Billing API ignores started_after/started_before, so the
     date filters are applied LOCALLY on each invoice's start_date
-    (inclusive bounds). All pages are fetched (100 per page, newest first),
-    filtered, and the full filtered list is returned; the limit/offset
-    window is applied exactly once, by wrap_result in the handler.
+    (inclusive bounds). Local filtering needs the full scan (needed=None);
+    the fetch budget and item cap bound it. total_count is the number of
+    FILTERED invoices (only fully meaningful on a non-partial fetch); the
+    limit/offset window is applied exactly once, by wrap_result in the
+    handler.
 
     Queries are unscoped: the IAM key (BillingReadOnly) already restricts
     access to its own organization. Organization/project scoping was removed
     for now to keep the happy path minimal.
     """
-    collected: list = []
-    page = 1
-    while True:
-        data = _get_json("/invoices", {"page": page, "page_size": MAX_PAGE_SIZE})
-        invoices = data.get("invoices")
-        if not isinstance(invoices, list):
-            raise BillingApiError(
-                "Unexpected Billing API response: missing 'invoices' list."
-            )
-        collected.extend(invoices)
-        if len(invoices) < MAX_PAGE_SIZE:
-            break
-        page += 1
+    data = _list_all("/invoices", {}, "invoices")
+    collected = data["items"]
 
     after = _parse_date(started_after, "started_after") if started_after else None
     before = _parse_date(started_before, "started_before") if started_before else None
@@ -130,7 +183,11 @@ def list_invoices(
                 continue
         filtered.append(invoice)
 
-    return {"invoices": filtered, "total_count": len(filtered)}
+    return {
+        "invoices": filtered,
+        "total_count": len(filtered),
+        "partial": data["partial"],
+    }
 
 
 def get_invoice(invoice_id: str) -> dict:
@@ -150,60 +207,43 @@ def _organization_id() -> str:
     return organization_id
 
 
-def _list_all(
-    path: str,
-    params: dict,
-    list_key: str,
+def list_consumptions(
+    billing_period: str | None = None, offset: int = 0, limit: int = 20
 ) -> dict:
-    """Fetch every page of a list endpoint; returns the full list.
-
-    The limit/offset window is applied exactly once, by wrap_result in
-    the handler (issue #15 lesson).
-    """
-    collected: list = []
-    page = 1
-    while True:
-        data = _get_json(path, {**params, "page": page, "page_size": MAX_PAGE_SIZE})
-        items = data.get(list_key)
-        if not isinstance(items, list):
-            raise BillingApiError(
-                f"Unexpected Billing API response: missing '{list_key}' list."
-            )
-        collected.extend(items)
-        if len(items) < MAX_PAGE_SIZE:
-            break
-        page += 1
-    return {"items": collected, "total_count": len(collected)}
-
-
-def list_consumptions(billing_period: str | None = None) -> dict:
-    """List consumptions; returns {'items': [...], 'total_count': int}.
+    """List consumptions; returns {'items', 'total_count', 'partial'}.
 
     Day-current spend for the given billing period. billing_period is
     YYYY-MM; None/empty -> the API defaults to the current period.
+    No local filtering -> early stop once offset+limit rows are fetched;
+    total_count is the API's overall total for the period.
     """
     params = {"organization_id": _organization_id()}
     if billing_period:
         params["billing_period"] = billing_period
-    return _list_all("/consumptions", params, "consumptions")
+    return _list_all("/consumptions", params, "consumptions", needed=offset + limit)
 
 
-def list_discounts() -> dict:
-    """List discounts; returns {'items': [...], 'total_count': int}.
+def list_discounts(offset: int = 0, limit: int = 20) -> dict:
+    """List discounts; returns {'items', 'total_count', 'partial'}.
 
     Discounts are not period-scoped (the endpoint has no billing_period
     parameter); rows carry mode/value_used/value_remaining balances.
+    Early stop once offset+limit rows are fetched; total_count is the
+    API's overall total.
     """
-    return _list_all("/discounts", {}, "discounts")
+    return _list_all("/discounts", {}, "discounts", needed=offset + limit)
 
 
-def list_taxes(billing_period: str | None = None) -> dict:
-    """List consumption taxes; returns {'items': [...], 'total_count': int}.
+def list_taxes(
+    billing_period: str | None = None, offset: int = 0, limit: int = 20
+) -> dict:
+    """List consumption taxes; returns {'items', 'total_count', 'partial'}.
 
     billing_period is YYYY-MM; None/empty -> the API defaults to the
-    current period.
+    current period. Early stop once offset+limit rows are fetched;
+    total_count is the API's overall total for the period.
     """
     params = {"organization_id": _organization_id()}
     if billing_period:
         params["billing_period"] = billing_period
-    return _list_all("/taxes", params, "taxes")
+    return _list_all("/taxes", params, "taxes", needed=offset + limit)
