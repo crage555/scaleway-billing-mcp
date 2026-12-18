@@ -15,8 +15,8 @@ from scw_mcp import make_handle
 from scw_mcp.auth import load_token
 from scw_mcp.validate import wrap_result
 
-from . import scw_api
-from .tools import TOOLS
+from billing import scw_api
+from billing.tools import TOOLS
 
 VERSION = "0.1.0"
 SERVER_NAME = "scaleway-billing-mcp"
