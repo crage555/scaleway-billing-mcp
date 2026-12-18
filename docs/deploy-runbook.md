@@ -11,9 +11,15 @@ setting up a new consumer repo on the same stack.
      `update_function` fails with `{"message":"Not authorized"}` (HTTP 403).
    - `BillingReadOnly` (organization level) for the invoice API.
 2. **Namespace + function** exist; secrets on the namespace:
-   `SCW_SECRET_KEY`, `SCW_ORGANIZATION_ID`, `MCP_TOKEN_BILLING`.
+   `BILLING_SECRET_KEY`, `MCP_TOKEN_BILLING`. **Env names with the `SCW_`
+   prefix are reserved** by Scaleway (SDK-standardized variables such as
+   `SCW_SECRET_KEY` or `SCW_DEFAULT_ORGANIZATION_ID` are rejected by the
+   namespace environment) — the handler therefore reads `BILLING_SECRET_KEY`
+   instead of `SCW_SECRET_KEY`. Invoice queries are unscoped; the IAM key
+   already restricts them to its own organization.
 3. **GitHub repo secrets**: `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`,
-   `SCW_DEFAULT_PROJECT_ID` (optionally `SCW_ORGANIZATION_ID`).
+   `SCW_DEFAULT_PROJECT_ID`. (GitHub secrets are unaffected by the
+   namespace `SCW_` restriction — they only feed the deploy workflow.)
 4. **Deploy workflow** references `scaleway-functions-deploy@<tag>` and
    bundles the `scaleway-mcp-common` *root* at a SHA-pinned commit (see
    lesson 2 for why NOT `:scw_mcp`).
@@ -44,13 +50,13 @@ runtime's werkzeug) raised `ModuleNotFoundError: No module named
 crashed on every request ("Worker failed to boot", envoy 500).
 
 Correct pattern: bundle the **repo root** (`…@<sha>`, no subdir) so
-`scw_mcp/` stays a package, and exclude the consumer's own metadata from the
-zip via `package.patterns` (`!LICENSE`, `!README.md`, `!pyproject.toml`, …) —
+`scw_mcp/` stays a package, and exclude the consumer's own metadata from
+the zip via `package.patterns` (`!LICENSE`, `!README.md`, `!pyproject.toml`, …) —
 patterns apply to bundle files as well, so the phase-1 `LICENSE` collision
 disappears. Zip then contains exactly `billing/` + `scw_mcp/`.
 
-Rule of thumb: `:subdir` is only safe when the subdir contents are *meant* to
-land at the zip root (e.g. a `handlers/` dir) — never for importable packages,
+Rule of thumb: `:subdir` is only safe when the subdir contents are *meant*
+to land at the zip root (e.g. a `handlers/` dir) — never for importable packages,
 and check for stdlib-name shadowing (`http`, `types`, `code`, `json`, `email`,
 `logging`, `unittest`, `collections`, …).
 
@@ -89,12 +95,21 @@ the `access_key` of every API call.
 The Scaleway runtime loads the handler file *by path*, not as a package
 member. Relative imports (`from . import …`) then raise "attempted relative
 import with no known parent package" at runtime — the deploy reports ready,
-but every request fails with "Function Handler does not exist, check that you
-provided the right HANDLER parameter". Pytest does not catch this, because it
-imports the module properly as a package member. Fix: absolute imports
+but every request fails with "Function Handler does not exist, check that
+you provided the right HANDLER parameter". Pytest does not catch this, because
+it imports the module properly as a package member. Fix: absolute imports
 (`from billing import scw_api`) — they work in both loading modes.
 Regression guard: `tests/test_standalone_handler.py` loads the handler the
 same way the runtime does.
+
+### 8. Namespace env rejects the reserved `SCW_` prefix
+Scaleway reserves `SCW_`-prefixed environment names for its SDKs/CLI
+(`SCW_SECRET_KEY`, `SCW_DEFAULT_ORGANIZATION_ID`, …); the Console/namespace
+environment refuses to set them manually. Symptom: the secret cannot be
+saved on the namespace and the handler reports it as missing at runtime.
+Fix: use a non-reserved name (`BILLING_SECRET_KEY` here) and read it
+explicitly in the handler — there is no alias the platform accepts. GitHub
+repo secrets are unaffected; only the function's namespace env is restricted.
 
 ## Diagnostics available
 
