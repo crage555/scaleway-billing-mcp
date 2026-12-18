@@ -30,7 +30,7 @@ jobs:
           mkdir -p .test-vendor
           git clone --depth 1 https://github.com/crage555/scaleway-mcp-common .test-vendor/common
           commit=$(git -C .test-vendor/common rev-parse HEAD)
-          if [ "$commit" != "f9bd0d46f5951b9aaa11f607f43b9cf328cc9905" ]; then
+          if [ "$commit" != "d848ae3a56a1d29f4abcf2cd708cbf5feb02e12f" ]; then
             echo "scw_mcp HEAD drifted: $commit" >&2; exit 1
           fi
           cp -r .test-vendor/common/scw_mcp ./scw_mcp
