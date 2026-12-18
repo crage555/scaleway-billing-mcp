@@ -136,3 +136,74 @@ def list_invoices(
 def get_invoice(invoice_id: str) -> dict:
     """Return a single invoice with details and download URL."""
     return _get_json(f"/invoices/{urllib.parse.quote(invoice_id, safe='')}")
+
+
+def _organization_id() -> str:
+    organization_id = env("BILLING_ORGANIZATION_ID")
+    if not organization_id:
+        raise BillingApiError(
+            "BILLING_ORGANIZATION_ID is not set on the namespace - configure it "
+            "as a Scaleway secret (your Organization UUID, Console -> "
+            "Organization settings). The consumption and tax endpoints "
+            "require it (one of organization_id/project_id must be set)."
+        )
+    return organization_id
+
+
+def _list_all(
+    path: str,
+    params: dict,
+    list_key: str,
+) -> dict:
+    """Fetch every page of a list endpoint; returns the full list.
+
+    The limit/offset window is applied exactly once, by wrap_result in
+    the handler (issue #15 lesson).
+    """
+    collected: list = []
+    page = 1
+    while True:
+        data = _get_json(path, {**params, "page": page, "page_size": MAX_PAGE_SIZE})
+        items = data.get(list_key)
+        if not isinstance(items, list):
+            raise BillingApiError(
+                f"Unexpected Billing API response: missing '{list_key}' list."
+            )
+        collected.extend(items)
+        if len(items) < MAX_PAGE_SIZE:
+            break
+        page += 1
+    return {"items": collected, "total_count": len(collected)}
+
+
+def list_consumptions(billing_period: str | None = None) -> dict:
+    """List consumptions; returns {'items': [...], 'total_count': int}.
+
+    Day-current spend for the given billing period. billing_period is
+    YYYY-MM; None/empty -> the API defaults to the current period.
+    """
+    params = {"organization_id": _organization_id()}
+    if billing_period:
+        params["billing_period"] = billing_period
+    return _list_all("/consumptions", params, "consumptions")
+
+
+def list_discounts() -> dict:
+    """List discounts; returns {'items': [...], 'total_count': int}.
+
+    Discounts are not period-scoped (the endpoint has no billing_period
+    parameter); rows carry mode/value_used/value_remaining balances.
+    """
+    return _list_all("/discounts", {}, "discounts")
+
+
+def list_taxes(billing_period: str | None = None) -> dict:
+    """List consumption taxes; returns {'items': [...], 'total_count': int}.
+
+    billing_period is YYYY-MM; None/empty -> the API defaults to the
+    current period.
+    """
+    params = {"organization_id": _organization_id()}
+    if billing_period:
+        params["billing_period"] = billing_period
+    return _list_all("/taxes", params, "taxes")

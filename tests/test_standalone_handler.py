@@ -28,4 +28,10 @@ def test_handler_imports_standalone(tmp_path, monkeypatch):
     spec.loader.exec_module(mod)
     assert callable(mod.handle)
     names = {t["name"] for t in mod.TOOLS}
-    assert names == {"list_invoices", "get_invoice"}
+    assert names == {
+        "list_invoices",
+        "get_invoice",
+        "list_consumption",
+        "list_discounts",
+        "list_taxes",
+    }

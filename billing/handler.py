@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 
 from scw_mcp import make_handle
 from scw_mcp.auth import load_token
@@ -54,7 +54,54 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
             raise ValueError("invoice_id must be a non-empty string")
         invoice = scw_api.get_invoice(invoice_id.strip())
         return json.dumps(invoice, ensure_ascii=False, indent=2)
+    if name == "list_consumption":
+        limit, offset = _validated_paging(arguments)
+        billing_period = _validated_billing_period(arguments)
+        data = scw_api.list_consumptions(billing_period)
+        filters = {"limit": limit, "offset": offset}
+        if billing_period:
+            filters["billing_period"] = billing_period
+        return wrap_result(
+            data["items"], limit, meta=filters, offset=offset, total=data["total_count"]
+        )
+    if name == "list_discounts":
+        limit, offset = _validated_paging(arguments)
+        data = scw_api.list_discounts()
+        filters = {"limit": limit, "offset": offset}
+        return wrap_result(
+            data["items"], limit, meta=filters, offset=offset, total=data["total_count"]
+        )
+    if name == "list_taxes":
+        limit, offset = _validated_paging(arguments)
+        billing_period = _validated_billing_period(arguments)
+        data = scw_api.list_taxes(billing_period)
+        filters = {"limit": limit, "offset": offset}
+        if billing_period:
+            filters["billing_period"] = billing_period
+        return wrap_result(
+            data["items"], limit, meta=filters, offset=offset, total=data["total_count"]
+        )
     raise RuntimeError(f"Unknown tool: {name}")
+
+
+def _validated_billing_period(arguments: dict) -> str | None:
+    value = arguments.get("billing_period")
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ValueError("billing_period must be a string (YYYY-MM)")
+    value = value.strip()
+    if not value:
+        return None
+    try:
+        parsed = datetime.strptime(value, "%Y-%m")
+    except ValueError:
+        raise ValueError("billing_period must be YYYY-MM (e.g. 2026-12)") from None
+    if parsed.strftime("%Y-%m") != value:
+        raise ValueError("billing_period must be YYYY-MM (e.g. 2026-12)")
+    if parsed > datetime.now(timezone.utc).replace(day=1, tzinfo=None):
+        raise ValueError("billing_period must not be in the future")
+    return value
 
 
 def _validated_paging(arguments: dict) -> tuple[int, int]:

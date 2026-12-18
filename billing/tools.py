@@ -55,4 +55,90 @@ TOOLS = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "list_consumption",
+        "description": (
+            "Day-current Scaleway consumption per product for a billing "
+            "period (what the current month has cost so far). Optional "
+            "billing_period (YYYY-MM, default: current month); paging via "
+            "limit / offset."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "billing_period": {
+                    "type": "string",
+                    "description": "Billing period YYYY-MM (default: current month).",
+                    "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Max consumption rows to return (default 20, max 100).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of rows to skip (default 0).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "list_discounts",
+        "description": (
+            "List Scaleway discounts (free-tier credit / voucher balances) "
+            "with mode, value_used and value_remaining. Discounts are not "
+            "period-scoped; paging via limit / offset."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Max discount rows to return (default 20, max 100).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of rows to skip (default 0).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "list_taxes",
+        "description": (
+            "List consumption taxes (applied rates and tax values) for a "
+            "billing period. Optional billing_period (YYYY-MM, default: "
+            "current month); paging via limit / offset."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "billing_period": {
+                    "type": "string",
+                    "description": "Billing period YYYY-MM (default: current month).",
+                    "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Max tax rows to return (default 20, max 100).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of rows to skip (default 0).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
 ]
