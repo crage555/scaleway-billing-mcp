@@ -31,8 +31,6 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
         started_after = _validated_date(arguments, "started_after")
         started_before = _validated_date(arguments, "started_before")
         data = scw_api.list_invoices(
-            limit=limit,
-            offset=offset,
             started_after=started_after,
             started_before=started_before,
         )
@@ -41,6 +39,8 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
             filters["started_after"] = started_after
         if started_before:
             filters["started_before"] = started_before
+        # scw_api returns the FULL (date-filtered) list; the limit/offset
+        # window is applied exactly once here, by wrap_result.
         return wrap_result(
             data["invoices"],
             limit,
