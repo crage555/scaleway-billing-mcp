@@ -39,11 +39,16 @@ exists in the repo`). Scope to the package: `…@<sha>:scw_mcp`. The deploy
 workflow's zip then contains exactly `billing/` + `scw_mcp/` — nothing else
 (all repo metadata is excluded via `package.patterns`).
 
-### 3. Test with the same auth header as the pipeline
+### 3. Test with the same auth header as the pipeline — and use it in clients
 The Scaleway API accepted `X-Auth-Token: <secret key>` (used by preflight and
 SDK) while `Authorization: Bearer <same key>` was rejected with
 401 `denied_authentication`. When hand-testing IAM with curl, use
-`X-Auth-Token` — a Bearer-based probe can produce misleading 401s.
+`X-Auth-Token` — a Bearer-based probe can produce misleading 401s. This also
+applies to consumer-side API clients: `billing/scw_api.py` authenticates
+against `api.scaleway.com` with `X-Auth-Token` (documented upstream in
+`scw_mcp.http` since scaleway-mcp-common@3375f82); `Bearer` is only correct
+for the *MCP endpoint* token (`MCP_TOKEN_BILLING`), which is our own gateway,
+not Scaleway.
 
 ### 4. Secret keys are shown once — rotate by new credential
 Scaleway displays a secret key only at creation. If a GitHub secret's value is

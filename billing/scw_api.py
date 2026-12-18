@@ -32,7 +32,7 @@ def _auth_headers() -> dict:
             "SCW_SECRET_KEY is not set on the namespace - configure it as a "
             "Scaleway secret (IAM application key with BillingReadOnly)."
         )
-    return {"Authorization": f"Bearer {secret_key}"}
+    return {"X-Auth-Token": secret_key}
 
 
 def _get_json(path: str, params: dict | None = None) -> dict:

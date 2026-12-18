@@ -183,12 +183,12 @@ def test_api_injects_auth_and_filters(monkeypatch):
 
     def fake_open(url, timeout_s, data=None, headers=None):
         seen["url"] = url
-        seen["auth"] = headers["Authorization"]
+        seen["auth"] = headers["X-Auth-Token"]
         return FakeResp()
 
     monkeypatch.setattr(scw_api, "http_open", fake_open)
     scw_api.list_invoices(limit=10, started_after="2026-01-01")
-    assert seen["auth"] == "Bearer test-secret-key"
+    assert seen["auth"] == "test-secret-key"
     assert "started_after=2026-01-01" in seen["url"]
     assert "organization_id=22222222-2222-2222-2222-222222222222" in seen["url"]
 
