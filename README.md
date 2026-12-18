@@ -42,6 +42,48 @@ billing/
   `list_invoices` scans all pages only when date filters are set (the API
   ignores them; filtering is local).
 
+## Response envelope
+
+Every `list_*` tool returns the same envelope (JSON string):
+
+```json
+{
+  "total": 42,
+  "offset": 0,
+  "truncated": true,
+  "results": [/* rows */],
+  "filters": {"limit": 20, "offset": 0},
+  "warnings": ["partial result: item cap (1000) or fetch budget (40s) reached ..."]
+}
+```
+
+- `total` — overall number of matching rows (API total for the unfiltered
+  tools, filtered count for `list_invoices`); page with `offset` for more
+- `truncated` — `total > offset + limit`, i.e. more rows exist beyond this
+  window
+- `filters` — echo of the paging/filter parameters as applied
+- `warnings` — only present when a fetch was cut short (item cap or budget);
+  results are then partial and marked as such
+
+Example tool call (JSON-RPC over HTTP POST, `Authorization: Bearer <token>`):
+
+```json
+{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+ "params": {"name": "list_consumption", "arguments": {"limit": 5}}}
+```
+
+## Connecting a client (Vibe)
+
+- Endpoint: the function's public domain
+  (`https://<ns>-<function>.functions.fnc.fr-par.scw.cloud`)
+- Auth: static Bearer token (`MCP_TOKEN_BILLING` namespace secret) sent as
+  `Authorization: Bearer <token>`
+- The gateway serves RFC 9728/8414 discovery documents
+  (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`)
+  for OAuth-discovering clients; they signal "static Bearer only". Vibe's
+  automatic auth negotiation may still fail on these — enforce Bearer auth
+  manually in the connector configuration (observed 2026-12-18).
+
 ## Deployment
 
 `serverless.yml` is the declarative single source (namespace
