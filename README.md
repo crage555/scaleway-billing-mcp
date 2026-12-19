@@ -9,7 +9,6 @@ hardened MCP-over-HTTP gateway) and deployed via
 ## Quickstart (using the server)
 
 1. **Endpoint**: `https://<namespace>-<function>.functions.fnc.fr-par.scw.cloud`
-   (here: `nsbillingmcpaw39pwy5-fct-billing-mcp.functions.fnc.fr-par.scw.cloud`)
 2. **Auth**: static Bearer token in the `Authorization` header
    (`MCP_TOKEN_BILLING` namespace secret — ask the operator for the token)
 3. **Discover tools**: JSON-RPC `tools/list` — then call any tool via
