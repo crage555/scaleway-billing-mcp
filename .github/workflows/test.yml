@@ -26,13 +26,19 @@ jobs:
         run: "pip install --require-hashes --only-binary=:all: -r requirements-test.txt"
 
       - name: Vendor scw_mcp at the pinned SHA for tests
+        # Fetches EXACTLY the pinned commit (never upstream main): tests
+        # always run against the version that gets deployed. Upstream main
+        # moving past the pin does not fail CI - bumps happen deliberately.
         run: |
-          mkdir -p .test-vendor
-          git clone --depth 1 https://github.com/crage555/scaleway-mcp-common .test-vendor/common
-          commit=$(git -C .test-vendor/common rev-parse HEAD)
+          mkdir -p .test-vendor/common
+          git -C .test-vendor/common init -q
+          git -C .test-vendor/common remote add origin https://github.com/crage555/scaleway-mcp-common
+          git -C .test-vendor/common fetch -q --depth 1 origin d7965e2f939611c8b7c9c8466f9c7a67295d66f7
+          commit=$(git -C .test-vendor/common rev-parse FETCH_HEAD)
           if [ "$commit" != "d7965e2f939611c8b7c9c8466f9c7a67295d66f7" ]; then
-            echo "scw_mcp HEAD drifted: $commit" >&2; exit 1
+            echo "vendored scw_mcp commit mismatch: $commit" >&2; exit 1
           fi
+          git -C .test-vendor/common checkout -q FETCH_HEAD
           cp -r .test-vendor/common/scw_mcp ./scw_mcp
 
       - name: Lint (ruff, config in ruff.toml)

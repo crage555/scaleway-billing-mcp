@@ -33,14 +33,16 @@ Everything this repo executes or ships is pinned:
   deliberately and read their changes first.
 - **`scw_mcp` bundle**: merged into the function zip at a **40-char commit
   SHA** (`bundle: crage555/scaleway-mcp-common@<sha>` in
-  `.github/workflows/deploy.yml`). The CI test workflow vendors the same
-  commit and **fails on drift** — if `main` of `scaleway-mcp-common` moves,
-  tests refuse to run against a different version than what gets deployed.
-  To upgrade: bump both SHAs (deploy `bundle:` and test workflow check) in
+  `.github/workflows/deploy.yml`). The CI test workflow vendors **exactly
+  the same commit**: it fetches the pinned SHA directly (never upstream
+  `main`), so tests always run against the version that gets deployed.
+  Upstream `main` moving past the pin does **not** fail CI — bumps happen
+  deliberately, after reviewing the upstream diff.
+  To upgrade: bump both SHAs (deploy `bundle:` and test workflow fetch) in
   the same commit.
   When bumping to an upstream release tag, resolve the tag to its commit
   first (`git rev-parse <tag>^{commit}`): annotated tags have their own
-  object SHA, which is NOT a commit SHA and fails the vendor drift check.
+  object SHA, which is NOT a commit SHA.
 - **GitHub Actions**: pinned to commit SHAs (e.g. `actions/checkout@3d3c42e…`).
   Bump only after reviewing the upstream diff.
 - **Test tooling**: `requirements-test.txt` installs pytest and ruff with
