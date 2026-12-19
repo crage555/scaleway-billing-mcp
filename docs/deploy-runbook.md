@@ -219,10 +219,3 @@ lock can no longer reach a release tag; `v1.6.1` was the first healthy tag
 carrying the v1.6 hardening (zip-PUT redirect refusal, secret-file
 exclusion, stdlib-shadow fail-fast). Rule of thumb: after any deploy-tag
 bump, watch the **first** main deploy to completion — it is the real gate.
-
-## Diagnostics available
-
-- `.github/workflows/diagnose.yml` (manual `workflow_dispatch` only): derives
-  the namespace/function by NAME from the project listing (no account-specific
-  IDs in the repo), probes reads and a no-op PATCH, prints HTTP codes only —
-  never secret values, UUIDs or org/project IDs.
