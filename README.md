@@ -37,6 +37,10 @@ billing/
   the function zip; no MCP SDK dependency tree.
 - **Backend errors** (`scw_api.BillingApiError`) map to readable JSON-RPC
   `-32000`; `ValueError` (bad arguments) to `isError` results.
+- **Transient-failure retry:** every backend GET runs through
+  `scw_mcp.http.get_with_retry` (v1.9) — one bounded retry on transport
+  errors and HTTP 5xx with jittered backoff; 4xx (incl. 429) raises
+  immediately; exhausted retries surface as HTTP 503 + `Retry-After`.
 - **Fetch guards** (performance/memory): list tools without local filtering
   (`list_consumption`, `list_discounts`, `list_taxes`) fetch only the pages
   needed for the requested `offset+limit` window; every fetch loop is bounded
