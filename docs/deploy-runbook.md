@@ -194,6 +194,23 @@ clone works locally, retrigger once after ~60s (new empty commit, or
 drift check prints `scw_mcp HEAD drifted: <sha>` with the actual SHA — an
 infrastructure failure prints git's connection error instead.
 
+### 15. Reusable-workflow tag bumps can ship broken dependency locks
+Bumping the deploy workflow tag is not just "read the changelog": **v1.6 of
+`scaleway-functions-deploy` was unusable** — its `requirements-deploy.txt`
+pinned `scaleway==2.15.0` alongside `scaleway-core==2.16.0` (a dependabot
+bump merged without the matching `scaleway` bump), so every consumer deploy
+died ~16s in at the tooling `pip install` with `ResolutionImpossible`
+(observed 2026-12-19 after our PR #30). Diagnosis pattern: a deploy failing
+**that fast, in the install step**, with a pip conflict error is an upstream
+lock bug, not a consumer problem — check the pinned tag's requirements
+before touching your own code. Fixes applied upstream after our issue #68:
+`scaleway-core` reverted to 2.15.0 in lockstep, plus a CI gate
+(`pip install --dry-run --require-hashes` on the deploy lock) so a broken
+lock can no longer reach a release tag; `v1.6.1` was the first healthy tag
+carrying the v1.6 hardening (zip-PUT redirect refusal, secret-file
+exclusion, stdlib-shadow fail-fast). Rule of thumb: after any deploy-tag
+bump, watch the **first** main deploy to completion — it is the real gate.
+
 ## Diagnostics available
 
 - `.github/workflows/diagnose.yml` (manual `workflow_dispatch` only): derives
