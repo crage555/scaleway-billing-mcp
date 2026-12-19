@@ -17,7 +17,7 @@ import urllib.error
 import urllib.parse
 from datetime import date, datetime
 
-from scw_mcp.http import http_open
+from scw_mcp.http import get_with_retry
 from scw_mcp.validate import env
 
 _log = logging.getLogger(__name__)
@@ -58,8 +58,13 @@ def _get_json(path: str, params: dict | None = None) -> dict:
     if params:
         url += "?" + urllib.parse.urlencode(params)
     try:
-        with http_open(url, TIMEOUT_S, headers=_auth_headers()) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        # get_with_retry (scw_mcp >= v1.9): bounded retry for this idempotent
+        # GET — a single transient blip (connection error, timeout, HTTP
+        # 500/502/503/504) no longer fails a whole multi-page flow; 4xx
+        # (incl. 429) raises immediately. Exhausted retries still surface as
+        # SourceUnavailable -> 503 + Retry-After below.
+        body = get_with_retry(url, TIMEOUT_S, headers=_auth_headers())
+        return json.loads(body.decode("utf-8"))
     except urllib.error.HTTPError as exc:
         if 500 <= exc.code <= 599:
             # transient backend unavailability -> 503 + Retry-After, not a
