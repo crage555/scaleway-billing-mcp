@@ -115,7 +115,7 @@ Repository secrets for the deploy workflow: `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`,
 preflight but fail at `update_function` with 403.
 
 Push to `main` triggers `.github/workflows/deploy.yml`
-(reusable workflow pinned to `v1.5`; `bundle:` merges the
+(reusable workflow pinned to `v1.6`; `bundle:` merges the
 `scaleway-mcp-common` root at a SHA-pinned commit, keeping `scw_mcp/` intact
 as a package — `package.patterns` exclude this repo's metadata from the zip,
 so nothing collides). Setup steps, troubleshooting and lessons learned:
@@ -142,7 +142,7 @@ the pinned SHA (see `.github/workflows/test.yml`).
 
 Everything executed or shipped is pinned end to end — see [SECURITY.md](SECURITY.md):
 
-- deploy workflow by tag (`scaleway-functions-deploy@v1.5`), `scw_mcp` by
+- deploy workflow by tag (`scaleway-functions-deploy@v1.6`), `scw_mcp` by
   commit SHA (deploy bundle **and** CI vendor check fail on drift), actions by
   commit SHA, test tooling by sha256 (`--require-hashes`)
 - no runtime dependencies (stdlib only); secrets only in GitHub repo secrets
