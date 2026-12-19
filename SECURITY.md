@@ -36,8 +36,9 @@ Everything this repo executes or ships is pinned:
   `.github/workflows/deploy.yml`). The CI test workflow vendors **exactly
   the same commit**: it fetches the pinned SHA directly (never upstream
   `main`), so tests always run against the version that gets deployed.
-  Upstream `main` moving past the pin does **not** fail CI — bumps happen
-  deliberately, after reviewing the upstream diff.
+  Upstream `main` moving past the pin does **not** fail CI — the pin follows
+  **release tags** (resolved to their commit SHA), not `main`; bumps happen
+  deliberately, after reviewing the release's diff.
   To upgrade: bump both SHAs (deploy `bundle:` and test workflow fetch) in
   the same commit.
   When bumping to an upstream release tag, resolve the tag to its commit
