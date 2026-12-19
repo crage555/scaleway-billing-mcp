@@ -29,7 +29,7 @@ Out of scope:
 Everything this repo executes or ships is pinned:
 
 - **Reusable deploy workflow**: referenced by tag
-  (`crage555/scaleway-functions-deploy@v1.5`) — never `@main`. Bump tags
+  (`crage555/scaleway-functions-deploy@v1.6.1`) — never `@main`. Bump tags
   deliberately and read their changes first.
 - **`scw_mcp` bundle**: merged into the function zip at a **40-char commit
   SHA** (`bundle: crage555/scaleway-mcp-common@<sha>` in
