@@ -8,6 +8,7 @@ import urllib.error
 import pytest
 
 from billing import scw_api
+from scw_mcp import http as scw_http
 from billing.handler import call_tool
 
 INVOICE = {
@@ -152,7 +153,7 @@ def test_api_list_fetches_all_pages(monkeypatch):
         page = 1 if "page=1" in url else 2
         return FakeResp(pages[page])
 
-    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
     out = scw_api.list_invoices()
     assert len(out["invoices"]) == 150
     assert [inv["id"] for inv in out["invoices"][:100]] == [
@@ -198,7 +199,7 @@ def test_api_date_filter_local_windows(monkeypatch):
         _invoice_on("2026-11-01T00:00:00Z", 2),
         _invoice_on("2026-12-01T00:00:00Z", 3),
     ]
-    monkeypatch.setattr(scw_api, "http_open", _mock_api(invoices))
+    monkeypatch.setattr(scw_http, "http_open", _mock_api(invoices))
 
     out = scw_api.list_invoices()
     assert [inv["number"] for inv in out["invoices"]] == [
@@ -226,13 +227,13 @@ def test_api_date_filter_local_windows(monkeypatch):
 
 
 def test_api_date_filter_invalid_value(monkeypatch):
-    monkeypatch.setattr(scw_api, "http_open", _mock_api([INVOICE]))
+    monkeypatch.setattr(scw_http, "http_open", _mock_api([INVOICE]))
     with pytest.raises(scw_api.BillingApiError, match="started_after"):
         scw_api.list_invoices(started_after="not-a-date")
 
 
 def test_api_date_filter_missing_start_date(monkeypatch):
-    monkeypatch.setattr(scw_api, "http_open", _mock_api([{"id": "no-date"}]))
+    monkeypatch.setattr(scw_http, "http_open", _mock_api([{"id": "no-date"}]))
     with pytest.raises(scw_api.BillingApiError, match="start_date"):
         scw_api.list_invoices(started_after="2026-01-01")
 
@@ -273,7 +274,7 @@ def test_api_http_error(monkeypatch):
             url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "denied"}')
         )
 
-    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
     with pytest.raises(scw_api.BillingApiError, match="HTTP 403"):
         scw_api.get_invoice(INVOICE["id"])
 
@@ -286,7 +287,7 @@ def test_api_missing_secret(monkeypatch):
 
 def test_api_injects_auth_no_filter_params(monkeypatch):
     seen = {}
-    monkeypatch.setattr(scw_api, "http_open", _mock_api([], seen))
+    monkeypatch.setattr(scw_http, "http_open", _mock_api([], seen))
     scw_api.list_invoices(started_after="2026-01-01", started_before="2026-06-30")
     assert seen["auth"] == "test-secret-key"
     # the API ignores started_after/started_before (issue #15) — filters are
@@ -314,7 +315,7 @@ def test_api_quotes_invoice_id(monkeypatch):
         urls.append(url)
         return FakeResp()
 
-    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
     scw_api.get_invoice("abc/../../etc")
     assert "abc%2F..%2F..%2Fetc" in urls[0]
 
@@ -346,7 +347,7 @@ TAX_ROW = {
 def test_consumption_envelope_and_params(monkeypatch):
     seen = {}
     monkeypatch.setattr(
-        scw_api, "http_open", _mock_api([CONSUMPTION_ROW], seen, "consumptions")
+        scw_http, "http_open", _mock_api([CONSUMPTION_ROW], seen, "consumptions")
     )
     out = json.loads(call_tool("list_consumption", {}, None))
     assert out["total"] == 1
@@ -360,7 +361,7 @@ def test_consumption_envelope_and_params(monkeypatch):
 
 def test_consumption_explicit_period_in_url(monkeypatch):
     seen = {}
-    monkeypatch.setattr(scw_api, "http_open", _mock_api([], seen, "consumptions"))
+    monkeypatch.setattr(scw_http, "http_open", _mock_api([], seen, "consumptions"))
     out = json.loads(
         call_tool("list_consumption", {"billing_period": "2026-11", "limit": 5}, None)
     )
@@ -408,7 +409,7 @@ def test_consumption_fetches_only_needed_pages(monkeypatch):
         pages["cur"] = pages["page2"] if "page=2" in url else pages["page1"]
         return FakeResp()
 
-    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
     out = scw_api.list_consumptions(offset=0, limit=5)
     # 5 rows needed -> page 1 (100 rows) suffices, page 2 never fetched
     assert len(out["items"]) == 100
@@ -424,7 +425,7 @@ def test_consumption_fetches_only_needed_pages(monkeypatch):
 
 def test_consumption_missing_organization(monkeypatch):
     monkeypatch.delenv("BILLING_ORGANIZATION_ID")
-    monkeypatch.setattr(scw_api, "http_open", _mock_api([], list_key="consumptions"))
+    monkeypatch.setattr(scw_http, "http_open", _mock_api([], list_key="consumptions"))
     with pytest.raises(scw_api.BillingApiError, match="BILLING_ORGANIZATION_ID"):
         scw_api.list_consumptions()
 
@@ -432,7 +433,7 @@ def test_consumption_missing_organization(monkeypatch):
 def test_discounts_envelope_no_period_no_org(monkeypatch):
     seen = {}
     monkeypatch.setattr(
-        scw_api, "http_open", _mock_api([DISCOUNT_ROW], seen, "discounts")
+        scw_http, "http_open", _mock_api([DISCOUNT_ROW], seen, "discounts")
     )
     out = json.loads(call_tool("list_discounts", {}, None))
     assert out["results"] == [DISCOUNT_ROW]
@@ -443,7 +444,7 @@ def test_discounts_envelope_no_period_no_org(monkeypatch):
 
 def test_taxes_params_and_envelope(monkeypatch):
     seen = {}
-    monkeypatch.setattr(scw_api, "http_open", _mock_api([TAX_ROW], seen, "taxes"))
+    monkeypatch.setattr(scw_http, "http_open", _mock_api([TAX_ROW], seen, "taxes"))
     out = json.loads(call_tool("list_taxes", {"billing_period": "2026-10"}, None))
     assert out["results"] == [TAX_ROW]
     assert out["filters"] == {"limit": 20, "offset": 0, "billing_period": "2026-10"}
@@ -472,7 +473,7 @@ def test_consumption_http_error(monkeypatch):
             url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "denied"}')
         )
 
-    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
     with pytest.raises(scw_api.BillingApiError, match="HTTP 403"):
         scw_api.list_consumptions()
 
@@ -513,7 +514,7 @@ def _paged_mock(monkeypatch, pages, list_key):
         pages["cur"] = pages["page2"] if "page=2" in url else pages["page1"]
         return FakeResp()
 
-    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
 
 
 def test_consumption_fetch_budget_marks_partial(monkeypatch):
@@ -562,7 +563,7 @@ def test_partial_fetch_adds_envelope_warning(monkeypatch):
 def test_invoices_partial_flag_forwarded(monkeypatch):
     """list_invoices (full scan) also honors budget/cap partial marking."""
     monkeypatch.setattr(
-        scw_api,
+        scw_http,
         "http_open",
         _mock_api([_invoice_on("2026-10-01T00:00:00Z", 1)], list_key="invoices"),
     )
@@ -601,7 +602,7 @@ def test_source_unavailable_on_transport_error(monkeypatch):
     def fake_open(url, timeout_s, data=None, headers=None):
         raise urllib.error.URLError("connection refused")
 
-    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
     with pytest.raises(scw_api.SourceUnavailable, match="unreachable"):
         scw_api.get_invoice(INVOICE["id"])
 
@@ -614,7 +615,7 @@ def test_source_unavailable_on_5xx(monkeypatch):
             url, 503, "Service Unavailable", {}, io.BytesIO(b'{"message": "busy"}')
         )
 
-    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
     with pytest.raises(scw_api.SourceUnavailable, match="HTTP 503"):
         scw_api.get_invoice(INVOICE["id"])
 
@@ -627,6 +628,53 @@ def test_4xx_stays_a_tool_error(monkeypatch):
             url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "denied"}')
         )
 
-    monkeypatch.setattr(scw_api, "http_open", fake_open)
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
     with pytest.raises(scw_api.BillingApiError, match="HTTP 403"):
         scw_api.get_invoice(INVOICE["id"])
+
+
+def test_transient_5xx_is_retried(monkeypatch):
+    """get_with_retry: a single transient 503 no longer fails the call."""
+    calls = []
+
+    class FakeResp:
+        def read(self):
+            return json.dumps([INVOICE]).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        calls.append(url)
+        if len(calls) == 1:
+            import io
+
+            raise urllib.error.HTTPError(
+                url, 503, "Service Unavailable", {}, io.BytesIO(b"busy")
+            )
+        return FakeResp()
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = scw_api.get_invoice(INVOICE["id"])
+    assert out == [INVOICE]
+    assert len(calls) == 2
+
+
+def test_4xx_is_not_retried(monkeypatch):
+    """4xx raises immediately - no wasted retry, no extra latency."""
+    calls = []
+    import io
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        calls.append(url)
+        raise urllib.error.HTTPError(
+            url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "denied"}')
+        )
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    with pytest.raises(scw_api.BillingApiError, match="HTTP 403"):
+        scw_api.get_invoice(INVOICE["id"])
+    assert len(calls) == 1
