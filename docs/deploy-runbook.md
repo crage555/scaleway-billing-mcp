@@ -174,14 +174,19 @@ readable tool error (`-32000`). Transient-failure **retries** on idempotent
 GETs are tracked upstream (scaleway-mcp-common issue #41).
 
 ### 13. Fast-moving upstream + CI vendor drift blocks every PR
-The test workflow vendors `scw_mcp` from `main` of `scaleway-mcp-common` and
-fails when HEAD there differs from the pin — a deliberate supply-chain
-guard, with an operational consequence: **every** new PR fails CI (not with
-its own bug, but with `scw_mcp HEAD drifted: <sha>`) whenever upstream moved
-since the last pin bump. Workflow: bump the pin first (deploy `bundle:` +
-test check in one commit), let it merge, then rebase the feature PR — it
-goes green without touching its own code. Pin the **commit** SHA
-(`v1.8` → `8862cf4…`), never the annotated-tag object SHA.
+The test workflow originally vendored `scw_mcp` from `main` of
+`scaleway-mcp-common` and failed when HEAD there differed from the pin —
+a deliberate early-warning mechanism, with an operational consequence:
+**every** new PR failed CI whenever upstream moved since the last pin bump
+(observed three times in a row on 2026-12-19, each time over docs-only
+commits). **Policy change (2026-12-19):** the vendor step now fetches
+**exactly the pinned commit** (`git fetch --depth 1 origin <sha>`) instead
+of cloning main and asserting HEAD == pin. Tests still run against exactly
+the version that gets deployed — the security property is unchanged, in
+fact deterministic — while upstream main movement no longer blocks
+unrelated PRs. Pins are bumped deliberately, after reviewing the upstream
+diff (`git rev-parse <tag>^{commit}` first for release tags: annotated
+tag objects are not commit SHAs).
 
 ### 14. Actions runner network outages look like repo bugs
 When a workflow fails with `fatal: unable to access 'https://github.com/'
