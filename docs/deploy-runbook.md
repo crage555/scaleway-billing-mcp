@@ -171,7 +171,11 @@ Backend unavailability is a **transport condition, not a tool failure**:
 declared via `unavailable_exceptions` → the gateway answers HTTP 503 with
 `Retry-After` so clients know to retry later; 4xx from the API stays a
 readable tool error (`-32000`). Transient-failure **retries** on idempotent
-GETs are tracked upstream (scaleway-mcp-common issue #41).
+GETs are handled by `scw_mcp.http.get_with_retry` (upstream issue #41,
+shipped in v1.9, adopted in `scw_api._get_json`): one bounded retry on
+transient failures (transport errors, HTTP 5xx) with jittered backoff;
+4xx — including 429 — raises immediately. Exhausted retries still map to
+`SourceUnavailable` → 503 + `Retry-After`.
 
 ### 13. Fast-moving upstream + CI vendor drift blocks every PR
 The test workflow originally vendored `scw_mcp` from `main` of
