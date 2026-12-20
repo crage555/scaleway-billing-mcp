@@ -29,8 +29,13 @@ Out of scope:
 Everything this repo executes or ships is pinned:
 
 - **Reusable deploy workflow**: referenced by tag
-  (`crage555/scaleway-functions-deploy@v1.6.1`) — never `@main`. Bump tags
-  deliberately and read their changes first.
+  (`crage555/scaleway-functions-deploy@v1.6.3`) — never `@main`. Bump tags
+  deliberately and read their changes first. Since v1.6.2/v1.6.3 the deploy
+  logs are **redacted by default** (`log_details: "0"`): no public base URL
+  (its random namespace slug is not derivable from serverless.yml), no
+  namespace/function IDs — not on the happy path (v1.6.2) and not on
+  failure paths (v1.6.3; upstream issues #72/#74). Failed deploy logs are
+  safe to share on public repos.
 - **`scw_mcp` bundle**: merged into the function zip at a **40-char commit
   SHA** (`bundle: crage555/scaleway-mcp-common@<sha>` in
   `.github/workflows/deploy.yml`). The CI test workflow vendors **exactly

@@ -219,3 +219,20 @@ lock can no longer reach a release tag; `v1.6.1` was the first healthy tag
 carrying the v1.6 hardening (zip-PUT redirect refusal, secret-file
 exclusion, stdlib-shadow fail-fast). Rule of thumb: after any deploy-tag
 bump, watch the **first** main deploy to completion — it is the real gate.
+
+### 16. Deploy logs leak infrastructure until log_details exists
+Public consumer repos make their CI logs world-readable — and the deploy
+workflow logged the function's public base URL on every run. The random
+namespace slug in that URL is **not derivable from serverless.yml**, so
+it is a genuinely non-public detail. Interim measure: delete the deploy
+runs (run logs are deletable via UI/API; PR refs are not). Durable fix,
+shipped upstream after our issues #72/#74:
+- **v1.6.2** — happy path: `log_details` input (default `"0"`) suppresses
+  base-URL lines, namespace IDs and function IDs
+- **v1.6.3** — failure paths: no API error body dump, no project-wide
+  namespace list on "not visible" (count + opt-in hint instead), SDK
+  tracebacks redacted to `<uuid>` placeholders unless opted in
+Rule of thumb: after a public flip, audit **all** existing run logs (not
+just new ones) for identifiers your repo does not already publish — and
+treat failed-run output as public too: it is exactly what people paste
+when asking for help.
