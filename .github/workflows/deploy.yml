@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   deploy:
-    uses: crage555/scaleway-functions-deploy/.github/workflows/deploy.yml@v1.6.1
+    uses: crage555/scaleway-functions-deploy/.github/workflows/deploy.yml@v1.6.2
     secrets: inherit
     with:
       # Root bundle (NOT :scw_mcp): the deploy merges a :subdir bundle's
@@ -24,3 +24,7 @@ jobs:
       # serverless.yml pattern-excludes this repo's metadata (patterns apply
       # to bundle files as well).
       bundle: "crage555/scaleway-mcp-common@db83db639c6cd103a3b4a486aa1128793ed9dec9"
+      # issue #72 upstream: identifying details (public base URL with its
+      # random slug, namespace/function IDs) stay OUT of the public run
+      # logs. Default is already "0" - set explicitly to document intent.
+      log_details: "0"
