@@ -13,8 +13,19 @@ permissions:
 
 jobs:
   deploy:
-    uses: crage555/scaleway-functions-deploy/.github/workflows/deploy.yml@v1.6.3
-    secrets: inherit
+    # Pinned by commit SHA (issue #21, supply-chain hardening): a moved or
+    # retargeted tag can no longer change what runs here. Resolve the tag
+    # at bump time: git rev-parse <tag>^{commit} -- the tag stays in the
+    # comment for legibility. (Annotated tag objects are NOT commit SHAs.)
+    uses: crage555/scaleway-functions-deploy/.github/workflows/deploy.yml@6d47a7a1df88d1ee51bb63ae95ea1f2f765f47ba # v1.6.3
+    # Explicit secret contract instead of `inherit` (issue #21): the
+    # reusable workflow needs exactly these three; `inherit` would hand
+    # over every repo secret - today and for all future ones - to whatever
+    # the pinned workflow becomes.
+    secrets:
+      SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+      SCW_DEFAULT_PROJECT_ID: ${{ secrets.SCW_DEFAULT_PROJECT_ID }}
     with:
       # Root bundle (NOT :scw_mcp): the deploy merges a :subdir bundle's
       # *contents* into the zip root — scw_mcp/http.py would shadow the stdlib
