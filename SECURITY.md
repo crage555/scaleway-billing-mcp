@@ -28,9 +28,13 @@ Out of scope:
 
 Everything this repo executes or ships is pinned:
 
-- **Reusable deploy workflow**: referenced by tag
-  (`crage555/scaleway-functions-deploy@v1.6.3`) — never `@main`. Bump tags
-  deliberately and read their changes first. Since v1.6.2/v1.6.3 the deploy
+- **Reusable deploy workflow**: referenced by **commit SHA**
+  (`crage555/scaleway-functions-deploy@6d47a7a…` = v1.6.3, tag kept as
+  comment) — never `@main`, never a bare tag (a retargeted tag could change
+  what runs with access to the deploy secrets). Bump by resolving the new
+  tag to its commit (`git rev-parse <tag>^{commit}`) after reading its
+  changes; pass only the explicit secret contract (SCW_ACCESS_KEY,
+  SCW_SECRET_KEY, SCW_DEFAULT_PROJECT_ID), never `secrets: inherit`. Since v1.6.2/v1.6.3 the deploy
   logs are **redacted by default** (`log_details: "0"`): no public base URL
   (its random namespace slug is not derivable from serverless.yml), no
   namespace/function IDs — not on the happy path (v1.6.2) and not on
