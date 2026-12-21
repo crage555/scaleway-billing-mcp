@@ -96,6 +96,21 @@ def _get_json(
             raise SourceUnavailable(
                 f"Scaleway Billing API unavailable (HTTP {exc.code}) for {path}"
             ) from None
+        if exc.code == 429:
+            # issue #49: pass the upstream Retry-After through so the
+            # client can plan its backoff instead of guessing. Deliberately
+            # NOT retried server-side: scw_mcp.get_with_retry excludes 429
+            # by design (consumers own their pacing), and a blind retry
+            # inside the 60s function timeout risks losing the whole call.
+            retry_after = None
+            headers = getattr(exc, "headers", None)
+            if headers is not None:
+                retry_after = headers.get("Retry-After") or headers.get("retry-after")
+            wait = f", retry after {retry_after}s" if retry_after else ""
+            raise BillingApiError(
+                f"Scaleway API rate limit (HTTP 429) for {path}{wait} - "
+                "slow down (sequential calls, small batches) and retry later"
+            ) from None
         body = exc.read().decode("utf-8", "replace")[:300]
         raise BillingApiError(
             f"Scaleway Billing API returned HTTP {exc.code} for {path}: {body}"

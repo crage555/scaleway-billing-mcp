@@ -61,7 +61,8 @@ TOOLS = [
             "Day-current Scaleway consumption per product for a billing "
             "period (what the current month has cost so far). Optional "
             "billing_period (YYYY-MM, default: current month); paging via "
-            "limit / offset."
+            "limit / offset. Rate limits: sequential calls, small "
+            "batches - fail fast on the first 429."
         ),
         "inputSchema": {
             "type": "object",
@@ -244,12 +245,14 @@ TOOLS = [
             'Product Catalog - answers "what would X cost?" (gross prices, '
             "no free-tier credits or discounts; those live in the billing "
             "tools). Exactly ONE locality required: global_catalog, region, "
-            "zone or datacenter. Optional filters: product_types (instance, "
-            "object_storage, serverless_functions, ...), status (ga / beta / "
-            "eol). Catalog SKUs and billing SKUs are not guaranteed to match "
-            "1:1 - join client-side on identifiers. API is alpha (v2alpha1); "
-            "unknown response fields are passed through, never an error. "
-            "Paging via limit / offset."
+            "zone or datacenter. Optional filters: product_types, status "
+            "(observed values: general_availability, retired). Catalog SKUs "
+            "and billing SKUs are not guaranteed to match 1:1 - join "
+            "client-side on identifiers. API is alpha (v2alpha1); unknown "
+            "response fields are passed through, never an error. Paging via "
+            "limit / offset. Rate limits: call sequentially, small batches, "
+            "fail fast on the first 429 - parallel bursts get rate-limited "
+            "by the upstream API."
         ),
         "inputSchema": {
             "type": "object",
