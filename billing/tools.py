@@ -183,10 +183,10 @@ TOOLS = [
         "name": "list_budgets",
         "description": (
             "List Scaleway billing budgets: consumption_limit per month, "
-            "enabled flag and scope. Read-only - creating or changing "
-            "budgets happens in the Scaleway Console. Linked alerts are "
-            "NOT inlined; fetch them via list_budget_alerts and join on "
-            "budget_id. Paging via limit / offset."
+            "enabled flag, scope - including their alerts (the API inlines "
+            "them per budget). Read-only - creating or changing budgets "
+            "happens in the Scaleway Console. For a flat alert view use "
+            "list_budget_alerts. Paging via limit / offset."
         ),
         "inputSchema": {
             "type": "object",
@@ -209,9 +209,11 @@ TOOLS = [
     {
         "name": "list_budget_alerts",
         "description": (
-            "List budget alerts (flat view: threshold per alert), "
-            "optionally filtered to one budget via budget_id (the join "
-            "key from list_budgets). Read-only. Paging via limit / offset."
+            "Flat view of budget alerts (threshold + notifications per "
+            "row, with budget_id/budget_name for the join), built "
+            "client-side from the budgets list - the API has no separate "
+            "list-endpoint for alerts. Optionally filtered to one budget "
+            "via budget_id. Read-only. Paging via limit / offset."
         ),
         "inputSchema": {
             "type": "object",

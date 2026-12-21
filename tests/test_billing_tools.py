@@ -874,12 +874,15 @@ BUDGET = {
     "name": "mcp-hub-monthly",
     "consumption_limit": {"units": "10", "nanos": 0},
     "enabled": True,
+    "alerts": [
+        {"id": "55555555-5555-5555-5555-555555555555", "threshold": 80},
+    ],
 }
 ALERT = {
     "id": "55555555-5555-5555-5555-555555555555",
+    "threshold": 80,
     "budget_id": BUDGET["id"],
-    "threshold": 0.8,
-    "period": "monthly",
+    "budget_name": BUDGET["name"],
 }
 
 
@@ -922,27 +925,42 @@ def test_list_budget_alerts_invalid_args():
 
 
 def test_list_budgets_org_and_paths(monkeypatch):
-    """Budgets go to /budgets, alerts to /budget-alerts, both with the org id."""
+    """Budgets live in the STABLE billing/v2 API (not v2beta1 - live 404 lesson)."""
     requests = []
 
     def fake_open(url, timeout_s, data=None, headers=None):
         import io
 
         requests.append(url)
-        key = "budgets" if "/budgets?" in url else "budget_alerts"
-        page = {key: [{"id": "x"}], "total_count": 1}
+        page = {"budgets": [{"id": "x"}], "total_count": 1}
         return io.BytesIO(json.dumps(page).encode())
 
     monkeypatch.setattr(scw_http, "http_open", fake_open)
     json.loads(call_tool("list_budgets", {}, None))
     json.loads(call_tool("list_budget_alerts", {"budget_id": "b-1"}, None))
-    assert requests[0].startswith("https://api.scaleway.com/billing/v2beta1/budgets?")
-    assert "organization_id=org-id-123" in requests[0]
-    assert requests[1].startswith(
-        "https://api.scaleway.com/billing/v2beta1/budget-alerts?"
-    )
-    assert "budget_id=b-1" in requests[1]
-    assert "organization_id=org-id-123" in requests[1]
+    # both tools fetch budgets from billing/v2 (alerts are flattened
+    # client-side - there is no list-alerts endpoint)
+    assert len(requests) == 2
+    for url in requests:
+        assert url.startswith("https://api.scaleway.com/billing/v2/budgets?")
+        assert "organization_id=org-id-123" in url
+
+
+def test_list_budget_alerts_flattening(monkeypatch):
+    """Alerts are inlined per budget; the tool flattens them with join keys."""
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        page = {"budgets": [BUDGET], "total_count": 1}
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(call_tool("list_budget_alerts", {}, None))
+    assert out["total"] == 1
+    assert out["results"] == [ALERT]
+    assert out["results"][0]["budget_id"] == BUDGET["id"]
+    assert out["results"][0]["budget_name"] == BUDGET["name"]
 
 
 # ---- list_catalog_prices (issue #45) ----
