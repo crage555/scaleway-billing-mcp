@@ -29,6 +29,12 @@ CATALOG_BASE = "https://api.scaleway.com/product-catalog/v2alpha1"
 # invoices/consumptions live - the 404 in the first deployment came from
 # assuming the same version hosts both.
 BUDGETS_BASE = "https://api.scaleway.com/billing/v2"
+# Observed product-catalog scopes (live test 2026-12-21, issue #51; the
+# API is v2alpha1 - values may change). Zonal types return 0 rows for a
+# region/global locality without any warning from the API.
+ZONAL_PRODUCT_TYPES = frozenset(
+    {"instance", "load_balancer", "block_storage", "apple_silicon"}
+)
 TIMEOUT_S = 15
 MAX_PAGE_SIZE = 100
 # fetch guards (issue #20): the function runs with a 60s timeout and
@@ -67,7 +73,11 @@ def _get_json(
 ) -> dict:
     url = f"{base}{path}"
     if params:
-        url += "?" + urllib.parse.urlencode(params)
+        # doseq=True: list values become REPEATED query params
+        # (product_types=a&product_types=b). Issue #51: the catalog API
+        # rejects comma-joined multi-values with HTTP 400 ("is not a valid
+        # value") - it wants one enum value per repeated parameter.
+        url += "?" + urllib.parse.urlencode(params, doseq=True)
     try:
         # get_with_retry (scw_mcp >= v1.9): bounded retry for this idempotent
         # GET — a single transient blip (connection error, timeout, HTTP
@@ -387,11 +397,13 @@ def list_catalog_prices(
     if datacenter:
         params["datacenter"] = datacenter
     if product_types:
-        params["product_types"] = ",".join(product_types)
+        # list value -> repeated query params via urlencode(doseq=True);
+        # a comma join is rejected by the API as one invalid enum value (#51)
+        params["product_types"] = product_types
     if status:
         params["status"] = status
 
-    return _list_all(
+    result = _list_all(
         "/public-catalog/products",
         params,
         "products",
@@ -399,6 +411,24 @@ def list_catalog_prices(
         base=CATALOG_BASE,
         auth=False,
     )
+
+    # issue #51: zonal product_types silently return 0 rows for a
+    # region/global locality - surface that as an envelope hint instead
+    # of letting the client debug an empty result
+    hints: list = []
+    if not result["items"] and product_types:
+        locality_is_region_or_global = region is not None or global_catalog is not None
+        zonal_requested = set(product_types) & ZONAL_PRODUCT_TYPES
+        if locality_is_region_or_global and zonal_requested:
+            hints.append(
+                "zonal product_types ("
+                + ", ".join(sorted(zonal_requested))
+                + ") return 0 rows for a region/global locality - retry "
+                "with a zone or datacenter locality (e.g. zone: fr-par-1)"
+            )
+    if hints:
+        result["hints"] = hints
+    return result
 
 
 def list_budgets(offset: int = 0, limit: int = 20) -> dict:

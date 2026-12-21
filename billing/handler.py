@@ -205,7 +205,7 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
         return wrap_result(
             data["items"],
             limit,
-            warnings=_partial_warning(data),
+            warnings=_partial_warning(data) or data.get("hints"),
             meta=filters,
             offset=offset,
             total=data["total_count"],

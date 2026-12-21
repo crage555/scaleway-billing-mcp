@@ -1041,3 +1041,77 @@ def test_list_catalog_prices_invalid_args():
         call_tool("list_catalog_prices", {"product_types": "storage"}, None)
     with pytest.raises(ValueError):
         call_tool("list_catalog_prices", {"global_catalog": "yes"}, None)
+
+
+# ---- catalog bug fixes (issue #51) ----
+
+
+def test_catalog_multi_product_types_repeated_params(monkeypatch):
+    """Multi-value product_types must become REPEATED query params, not a
+    comma-joined single value (the API rejects the join with HTTP 400)."""
+    seen = {}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        seen["url"] = url
+        page = {"products": [], "total_count": 0}
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    json.loads(
+        call_tool(
+            "list_catalog_prices",
+            {"region": "fr-par", "product_types": ["instance", "object_storage"]},
+            None,
+        )
+    )
+    assert "product_types=instance" in seen["url"]
+    assert "product_types=object_storage" in seen["url"]
+    assert "instance%2Cobject_storage" not in seen["url"].replace("%2c", "%2C")
+    assert "instance,object_storage" not in seen["url"]
+
+
+def test_catalog_zonal_mismatch_hint(monkeypatch):
+    """Zonal product_types + region locality + empty result -> envelope hint."""
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        page = {"products": [], "total_count": 0}
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(
+        call_tool(
+            "list_catalog_prices",
+            {"region": "fr-par", "product_types": ["instance"]},
+            None,
+        )
+    )
+    assert out["results"] == []
+    assert any(
+        "zonal product_types (instance)" in w and "fr-par-1" in w
+        for w in out.get("warnings", [])
+    )
+
+
+def test_catalog_zonal_types_with_zone_no_hint(monkeypatch):
+    """Matching locality (zone) with rows must not produce a hint."""
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        page = {"products": [PRODUCT], "total_count": 1}
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(
+        call_tool(
+            "list_catalog_prices",
+            {"zone": "fr-par-1", "product_types": ["instance"]},
+            None,
+        )
+    )
+    assert out["results"] == [PRODUCT]
+    assert "warnings" not in out or not out["warnings"]

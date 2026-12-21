@@ -273,11 +273,25 @@ TOOLS = [
                 "product_types": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Product families to include (instance, object_storage, ...).",
+                    "description": (
+                        "Product families to include. Observed valid values "
+                        "(2026-12-21, alpha - may change): instance, "
+                        "object_storage, serverless_functions, kubernetes, "
+                        "load_balancer, block_storage, apple_silicon, "
+                        "generative_apis. Zonal types (instance, "
+                        "load_balancer, block_storage, apple_silicon) return "
+                        "0 rows for a region/global locality - use a zone "
+                        "or datacenter locality for them."
+                    ),
                 },
                 "status": {
                     "type": "string",
-                    "description": "Lifecycle status filter (e.g. ga, beta, eol).",
+                    "description": (
+                        "Lifecycle status filter. Observed valid values "
+                        "(2026-12-21): general_availability, retired. Short "
+                        "forms like ga/beta are rejected by the API (HTTP "
+                        "400); the alpha enum may gain values."
+                    ),
                 },
                 "limit": {
                     "type": "integer",
