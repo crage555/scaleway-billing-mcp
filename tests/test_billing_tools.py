@@ -487,6 +487,16 @@ def test_tool_schemas_cover_handler_params():
         "list_consumption": {"billing_period", "limit", "offset"},
         "list_discounts": {"limit", "offset"},
         "list_taxes": {"billing_period", "limit", "offset"},
+        "list_charges": {
+            "start_date_after",
+            "end_date_before",
+            "resource_ids",
+            "skus",
+            "invoice_ids",
+            "clamp_to_time_range",
+            "limit",
+            "offset",
+        },
     }
     from billing.tools import TOOLS
 
@@ -678,3 +688,167 @@ def test_4xx_is_not_retried(monkeypatch):
     with pytest.raises(scw_api.BillingApiError, match="HTTP 403"):
         scw_api.get_invoice(INVOICE["id"])
     assert len(calls) == 1
+
+
+# ---- list_charges (issue #22) ----
+
+CHARGE = {
+    "resource_id": "33333333-3333-3333-3333-333333333333",
+    "resource_name": "my-bucket",
+    "sku": "/storage/obj/usage-new-gen-bucket-standard/fr-par",
+    "start_date": "2026-12-01T00:00:00Z",
+    "end_date": "2026-12-31T23:59:59Z",
+    "value": "0.01",
+    "currency_code": "EUR",
+}
+
+
+def test_list_charges_envelope(monkeypatch):
+    captured = {}
+
+    def fake_charges(**kwargs):
+        captured.update(kwargs)
+        return {"items": [CHARGE], "total_count": 1, "partial": False}
+
+    monkeypatch.setattr(scw_api, "list_charges", fake_charges)
+    raw = call_tool("list_charges", {}, None)
+    out = json.loads(raw)
+    assert out["total"] == 1
+    assert out["results"] == [CHARGE]
+    assert out["filters"] == {"limit": 20, "offset": 0}
+    assert captured["offset"] == 0
+    assert captured["limit"] == 20
+    assert captured["start_date_after"] is None
+
+
+def test_list_charges_args_forwarded_and_echoed(monkeypatch):
+    captured = {}
+
+    def fake_charges(**kwargs):
+        captured.update(kwargs)
+        return {"items": [], "total_count": 0, "partial": False}
+
+    monkeypatch.setattr(scw_api, "list_charges", fake_charges)
+    args = {
+        "start_date_after": "2026-12-01",
+        "end_date_before": "2026-12-31T23:59:59Z",
+        "resource_ids": ["res-1", "res-2"],
+        "skus": ["/storage/obj"],
+        "invoice_ids": ["inv-1"],
+        "clamp_to_time_range": True,
+        "limit": 5,
+        "offset": 2,
+    }
+    out = json.loads(call_tool("list_charges", args, None))
+    assert captured["start_date_after"] == "2026-12-01"
+    assert captured["end_date_before"] == "2026-12-31T23:59:59Z"
+    assert captured["resource_ids"] == ["res-1", "res-2"]
+    assert captured["clamp_to_time_range"] is True
+    assert out["filters"] == args
+
+
+def test_list_charges_invalid_args():
+    with pytest.raises(ValueError):
+        call_tool("list_charges", {"resource_ids": "not-a-list"}, None)
+    with pytest.raises(ValueError):
+        call_tool("list_charges", {"resource_ids": ["ok", ""]}, None)
+    with pytest.raises(ValueError):
+        call_tool("list_charges", {"clamp_to_time_range": "yes"}, None)
+    with pytest.raises(ValueError):
+        call_tool("list_charges", {"skus": [42]}, None)
+
+
+def test_list_charges_invalid_date_rejected(monkeypatch):
+    def fake_charges(**kwargs):  # pragma: no cover - must not be reached
+        raise AssertionError("backend must not be called on invalid input")
+
+    monkeypatch.setattr(scw_api, "list_charges", fake_charges)
+    with pytest.raises(ValueError):
+        call_tool("list_charges", {"start_date_after": "yesterday"}, None)
+
+
+def test_list_charges_start_after_end_rejected():
+    # validation happens in scw_api.list_charges BEFORE any HTTP call
+    with pytest.raises(scw_api.BillingApiError, match="start_date_after"):
+        call_tool(
+            "list_charges",
+            {"start_date_after": "2026-12-31", "end_date_before": "2026-12-01"},
+            None,
+        )
+
+
+def test_list_charges_token_walk(monkeypatch):
+    """Token pagination: walks next_page_token until the window is filled."""
+    seen_tokens = []
+    pages = [
+        {
+            "charges": [dict(CHARGE, resource_id=f"page1-{i}") for i in range(3)],
+            "next_page_token": "tok-2",
+            "total_count": 7,
+        },
+        {
+            "charges": [dict(CHARGE, resource_id=f"page2-{i}") for i in range(3)],
+            "next_page_token": "tok-3",
+            "total_count": 7,
+        },
+        {
+            "charges": [dict(CHARGE, resource_id=f"page3-{i}") for i in range(1)],
+            "total_count": 7,
+        },
+    ]
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        if "page_token" in url:
+            token = url.split("page_token=")[1].split("&")[0]
+            seen_tokens.append(token)
+            page = pages[1] if token == "tok-2" else pages[2]
+        else:
+            page = pages[0]
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(call_tool("list_charges", {"limit": 7}, None))
+    assert out["total"] == 7
+    assert len(out["results"]) == 7
+    assert seen_tokens == ["tok-2", "tok-3"]
+
+
+def test_list_charges_early_stop_and_params(monkeypatch):
+    """Early stop once offset+limit rows are collected; org from env; params passed."""
+    requests = []
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        requests.append(url)
+        page = {
+            "charges": [dict(CHARGE, resource_id=f"r-{i}") for i in range(100)],
+            "next_page_token": "more",
+            "total_count": 250,
+        }
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(
+        call_tool(
+            "list_charges",
+            {
+                "limit": 5,
+                "offset": 10,
+                "start_date_after": "2026-12-01",
+                "clamp_to_time_range": True,
+            },
+            None,
+        )
+    )
+    assert len(requests) == 1  # 100 rows >= offset+limit -> no second page
+    assert "organization_id=org-id-123" in requests[0]
+    assert "startDateAfter=2026-12-01" in requests[0]
+    assert "clampToTimeRange=true" in requests[0]
+    assert "page_size=100" in requests[0]
+    assert out["total"] == 250
+    assert [r["resource_id"] for r in out["results"]] == [
+        f"r-{i}" for i in range(10, 15)
+    ]

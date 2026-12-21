@@ -15,7 +15,7 @@ import logging
 import time
 import urllib.error
 import urllib.parse
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from scw_mcp.http import get_with_retry
 from scw_mcp.validate import env
@@ -249,6 +249,127 @@ def list_discounts(offset: int = 0, limit: int = 20) -> dict:
     API's overall total.
     """
     return _list_all("/discounts", {}, "discounts", needed=offset + limit)
+
+
+def _parse_timestamp(value: str, label: str) -> datetime:
+    """Parse YYYY-MM-DD or RFC 3339 into a UTC datetime (for comparisons)."""
+    for fmt in ("%Y-%m-%d", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S%z"):
+        try:
+            parsed = datetime.strptime(value, fmt)
+        except ValueError:
+            continue
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+        return parsed
+    raise BillingApiError(
+        f"{label} is not a valid timestamp (YYYY-MM-DD or RFC 3339): {value!r}"
+    )
+
+
+def _list_all_token(
+    path: str,
+    params: dict,
+    list_key: str,
+    needed: int | None = None,
+) -> dict:
+    """Token-walk variant of _list_all for token-paginated endpoints
+    (issue #22): walks page_token/next_page_token instead of page numbers.
+    Same guards (fetch budget, item cap) and the same result shape as
+    _list_all; total_count falls back to the number of collected rows when
+    the API does not provide it (verified at build time).
+    """
+    collected: list = []
+    total_count = None
+    partial = False
+    page_token = None
+    start = time.monotonic()
+    while True:
+        page_params = {**params, "page_size": MAX_PAGE_SIZE}
+        if page_token:
+            page_params["page_token"] = page_token
+        data = _get_json(path, page_params)
+        items = data.get(list_key)
+        if not isinstance(items, list):
+            raise BillingApiError(
+                f"Unexpected Billing API response: missing '{list_key}' list."
+            )
+        if total_count is None:
+            total_count = data.get("total_count")
+        collected.extend(items)
+        if needed is not None and len(collected) >= needed:
+            break
+        page_token = data.get("next_page_token")
+        if not page_token:
+            break
+        if len(collected) >= MAX_TOTAL_ITEMS:
+            partial = True
+            break
+        if time.monotonic() - start > FETCH_BUDGET_S:
+            partial = True
+            break
+    return {
+        "items": collected,
+        "total_count": total_count if total_count is not None else len(collected),
+        "partial": partial,
+    }
+
+
+def list_charges(
+    start_date_after: str | None = None,
+    end_date_before: str | None = None,
+    resource_ids: list[str] | None = None,
+    skus: list[str] | None = None,
+    invoice_ids: list[str] | None = None,
+    clamp_to_time_range: bool | None = None,
+    offset: int = 0,
+    limit: int = 20,
+) -> dict:
+    """List raw consumption charges (FinOps API, issue #22).
+
+    Per-resource attribution with arbitrary time windows - the
+    invoice-oriented consumption tools cannot provide this. Dates accept
+    YYYY-MM-DD or RFC 3339 (both inclusive bounds, date-only normalizes to
+    midnight UTC); start must be <= end. clamp_to_time_range=True slices
+    charges exactly to the window (partial charges for overlapping usage);
+    False (the API default) returns only charges fully inside the window.
+
+    The organization comes from BILLING_ORGANIZATION_ID (server-side env),
+    never from the client - the endpoint mandates organization_ids or
+    project_ids and we keep the least-exposure pattern of the other tools.
+
+    Note: FinOps data is calculated differently from consumption data
+    (rounding/aggregation), so small discrepancies between both sources
+    are expected. resource_name is only populated if the product enabled
+    the backend transfer when creating the resource.
+    """
+    params: dict = {"organization_id": _organization_id()}
+
+    after = (
+        _parse_timestamp(start_date_after, "start_date_after")
+        if start_date_after
+        else None
+    )
+    before = (
+        _parse_timestamp(end_date_before, "end_date_before")
+        if end_date_before
+        else None
+    )
+    if after is not None and before is not None and after > before:
+        raise BillingApiError("start_date_after must be <= end_date_before")
+    if after is not None:
+        params["startDateAfter"] = start_date_after
+    if before is not None:
+        params["endDateBefore"] = end_date_before
+    if resource_ids:
+        params["resourceIds"] = ",".join(resource_ids)
+    if skus:
+        params["SKUs"] = ",".join(skus)
+    if invoice_ids:
+        params["invoiceIds"] = ",".join(invoice_ids)
+    if clamp_to_time_range is not None:
+        params["clampToTimeRange"] = "true" if clamp_to_time_range else "false"
+
+    return _list_all_token("/charges", params, "charges", needed=offset + limit)
 
 
 def list_taxes(

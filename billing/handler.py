@@ -98,6 +98,45 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
             offset=offset,
             total=data["total_count"],
         )
+    if name == "list_charges":
+        limit, offset = _validated_paging(arguments)
+        start = _validated_date(arguments, "start_date_after")
+        end = _validated_date(arguments, "end_date_before")
+        resource_ids = _validated_string_list(arguments, "resource_ids")
+        skus = _validated_string_list(arguments, "skus")
+        invoice_ids = _validated_string_list(arguments, "invoice_ids")
+        clamp = _validated_bool(arguments, "clamp_to_time_range")
+        data = scw_api.list_charges(
+            start_date_after=start,
+            end_date_before=end,
+            resource_ids=resource_ids,
+            skus=skus,
+            invoice_ids=invoice_ids,
+            clamp_to_time_range=clamp,
+            offset=offset,
+            limit=limit,
+        )
+        filters = {"limit": limit, "offset": offset}
+        if start:
+            filters["start_date_after"] = start
+        if end:
+            filters["end_date_before"] = end
+        if resource_ids:
+            filters["resource_ids"] = resource_ids
+        if skus:
+            filters["skus"] = skus
+        if invoice_ids:
+            filters["invoice_ids"] = invoice_ids
+        if clamp is not None:
+            filters["clamp_to_time_range"] = clamp
+        return wrap_result(
+            data["items"],
+            limit,
+            warnings=_partial_warning(data),
+            meta=filters,
+            offset=offset,
+            total=data["total_count"],
+        )
     raise RuntimeError(f"Unknown tool: {name}")
 
 
@@ -152,6 +191,26 @@ def _validated_date(arguments: dict, key: str) -> str | None:
         return None
     if not _is_plausible_date(value):
         raise ValueError(f"{key} must be YYYY-MM-DD or an RFC 3339 timestamp")
+    return value
+
+
+def _validated_string_list(arguments: dict, key: str) -> list[str] | None:
+    value = arguments.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, list) or not all(
+        isinstance(item, str) and item.strip() for item in value
+    ):
+        raise ValueError(f"{key} must be a list of non-empty strings")
+    return value or None
+
+
+def _validated_bool(arguments: dict, key: str) -> bool | None:
+    value = arguments.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        raise ValueError(f"{key} must be a boolean")
     return value
 
 

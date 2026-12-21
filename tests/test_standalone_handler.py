@@ -34,4 +34,5 @@ def test_handler_imports_standalone(tmp_path, monkeypatch):
         "list_consumption",
         "list_discounts",
         "list_taxes",
+        "list_charges",
     }
