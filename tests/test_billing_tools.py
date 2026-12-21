@@ -1115,3 +1115,37 @@ def test_catalog_zonal_types_with_zone_no_hint(monkeypatch):
     )
     assert out["results"] == [PRODUCT]
     assert "warnings" not in out or not out["warnings"]
+
+
+# ---- 429 handling (issue #49) ----
+
+
+def test_429_with_retry_after_header_in_message(monkeypatch):
+    """Upstream 429 passes its Retry-After through to the error message."""
+    import io
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.HTTPError(
+            url,
+            429,
+            "Too Many Requests",
+            {"Retry-After": "7"},
+            io.BytesIO(b"rate limited"),
+        )
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    with pytest.raises(scw_api.BillingApiError, match="retry after 7s"):
+        scw_api.get_invoice("some-id")
+
+
+def test_429_without_retry_after_clean_message(monkeypatch):
+    import io
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.HTTPError(
+            url, 429, "Too Many Requests", {}, io.BytesIO(b"rate limited")
+        )
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    with pytest.raises(scw_api.BillingApiError, match="HTTP 429"):
+        scw_api.get_invoice("some-id")
