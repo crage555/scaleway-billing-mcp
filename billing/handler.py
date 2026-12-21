@@ -178,7 +178,17 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
         zone = _validated_opt_string(arguments, "zone")
         datacenter = _validated_opt_string(arguments, "datacenter")
         product_types = _validated_string_list(arguments, "product_types")
-        status = _validated_opt_string(arguments, "status")
+        status_value = arguments.get("status")
+        if status_value is None or status_value == "":
+            status = None
+        elif isinstance(status_value, str):
+            status = [status_value.strip()]
+        elif isinstance(status_value, list) and all(
+            isinstance(item, str) and item.strip() for item in status_value
+        ):
+            status = status_value
+        else:
+            raise ValueError("status must be a string or a list of non-empty strings")
         data = scw_api.list_catalog_prices(
             product_types=product_types,
             status=status,

@@ -246,7 +246,7 @@ TOOLS = [
             "no free-tier credits or discounts; those live in the billing "
             "tools). Exactly ONE locality required: global_catalog, region, "
             "zone or datacenter. Optional filters: product_types, status "
-            "(observed values: general_availability, retired). Catalog SKUs "
+            "(long forms or mapped short forms ga/beta/eol). Catalog SKUs "
             "and billing SKUs are not guaranteed to match 1:1 - join "
             "client-side on identifiers. API is alpha (v2alpha1); unknown "
             "response fields are passed through, never an error. Paging via "
@@ -288,12 +288,16 @@ TOOLS = [
                     ),
                 },
                 "status": {
-                    "type": "string",
+                    "type": "array",
+                    "items": {"type": "string"},
                     "description": (
-                        "Lifecycle status filter. Observed valid values "
-                        "(2026-12-21): general_availability, retired. Short "
-                        "forms like ga/beta are rejected by the API (HTTP "
-                        "400); the alpha enum may gain values."
+                        "Lifecycle status filter (one or more). Long forms "
+                        "(SDK enum): public_beta, preview, "
+                        "general_availability, end_of_new_features, "
+                        "end_of_growth, end_of_deployment, end_of_support, "
+                        "end_of_sale, end_of_life, retired. Short forms are "
+                        "mapped server-side: ga -> general_availability, "
+                        "beta -> public_beta, eol -> end_of_life."
                     ),
                 },
                 "limit": {

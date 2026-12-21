@@ -35,6 +35,14 @@ BUDGETS_BASE = "https://api.scaleway.com/billing/v2"
 ZONAL_PRODUCT_TYPES = frozenset(
     {"instance", "load_balancer", "block_storage", "apple_silicon"}
 )
+# Issue #51 live feedback: clients naturally try ga/beta/eol - the API wants
+# the long forms (SDK enum, 10 values). Map the obvious short forms; unknown
+# values pass through unchanged so new enum values keep working.
+STATUS_SHORT_FORMS = {
+    "ga": "general_availability",
+    "beta": "public_beta",
+    "eol": "end_of_life",
+}
 TIMEOUT_S = 15
 MAX_PAGE_SIZE = 100
 # fetch guards (issue #20): the function runs with a 60s timeout and
@@ -362,7 +370,7 @@ def _list_all_token(
 
 def list_catalog_prices(
     product_types: list[str] | None = None,
-    status: str | None = None,
+    status: list[str] | str | None = None,
     region: str | None = None,
     zone: str | None = None,
     datacenter: str | None = None,
@@ -416,7 +424,10 @@ def list_catalog_prices(
         # a comma join is rejected by the API as one invalid enum value (#51)
         params["product_types"] = product_types
     if status:
-        params["status"] = status
+        if isinstance(status, str):
+            status = [status]
+        # repeated query params (like product_types); short forms mapped
+        params["status"] = [STATUS_SHORT_FORMS.get(v, v) for v in status]
 
     result = _list_all(
         "/public-catalog/products",
