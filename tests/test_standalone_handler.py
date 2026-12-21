@@ -31,6 +31,7 @@ def test_handler_imports_standalone(tmp_path, monkeypatch):
     assert names == {
         "list_invoices",
         "get_invoice",
+        "get_invoice_pdf",
         "list_consumption",
         "list_discounts",
         "list_taxes",

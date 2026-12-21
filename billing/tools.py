@@ -56,6 +56,28 @@ TOOLS = [
         },
     },
     {
+        "name": "get_invoice_pdf",
+        "description": (
+            "Download an issued invoice as PDF, Base64-encoded "
+            "({invoice_id, mime_type, size_bytes, data_base64}) - decode "
+            "data_base64 locally and deliver it as a file. Voided or "
+            "not-yet-issued invoices have no PDF and return a readable "
+            "error. The payload is capped (BILLING_MAX_PDF_BYTES, default "
+            "4 MiB) - for larger PDFs use the download_url from get_invoice."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "invoice_id": {
+                    "type": "string",
+                    "description": "Invoice UUID (from list_invoices).",
+                },
+            },
+            "required": ["invoice_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "list_consumption",
         "description": (
             "Day-current Scaleway consumption per product for a billing "

@@ -484,6 +484,7 @@ def test_tool_schemas_cover_handler_params():
     expected = {
         "list_invoices": {"limit", "offset", "started_after", "started_before"},
         "get_invoice": {"invoice_id"},
+        "get_invoice_pdf": {"invoice_id"},
         "list_consumption": {"billing_period", "limit", "offset"},
         "list_discounts": {"limit", "offset"},
         "list_taxes": {"billing_period", "limit", "offset"},
@@ -1209,3 +1210,70 @@ def test_catalog_status_invalid_rejected():
         call_tool(
             "list_catalog_prices", {"region": "fr-par", "status": ["ok", ""]}, None
         )
+
+
+# ---- get_invoice_pdf (issue #23) ----
+
+PDF_BYTES = b"%PDF-1.4 fake invoice content"
+PDF_B64 = __import__("base64").b64encode(PDF_BYTES).decode()
+ISSUED_INVOICE = dict(INVOICE, download_url={"invoice_url": "https://scw/invoice.pdf"})
+VOIDED_INVOICE = dict(INVOICE, download_url=None)
+
+
+def _mock_pdf_api(monkeypatch, invoice, download_body=None):
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        if url.endswith("/download"):
+            body = download_body or {
+                "content": PDF_B64,
+                "content_type": "application/pdf",
+            }
+            return io.BytesIO(json.dumps(body).encode())
+        return io.BytesIO(json.dumps(invoice).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+
+
+def test_get_invoice_pdf_happy_path(monkeypatch):
+    _mock_pdf_api(monkeypatch, ISSUED_INVOICE)
+    raw = call_tool("get_invoice_pdf", {"invoice_id": INVOICE["id"]}, None)
+    out = json.loads(raw)
+    import base64 as b64
+
+    assert out["invoice_id"] == INVOICE["id"]
+    assert out["mime_type"] == "application/pdf"
+    assert out["size_bytes"] == len(PDF_BYTES)
+    assert b64.b64decode(out["data_base64"]) == PDF_BYTES
+
+
+def test_get_invoice_pdf_voided_clear_error(monkeypatch):
+    _mock_pdf_api(monkeypatch, VOIDED_INVOICE)
+    with pytest.raises(scw_api.BillingApiError, match="voided or not issued yet"):
+        call_tool("get_invoice_pdf", {"invoice_id": INVOICE["id"]}, None)
+
+
+def test_get_invoice_pdf_non_pdf_rejected(monkeypatch):
+    import base64 as b64
+
+    fake = {
+        "content": b64.b64encode(b"not a pdf").decode(),
+        "content_type": "application/pdf",
+    }
+    _mock_pdf_api(monkeypatch, ISSUED_INVOICE, download_body=fake)
+    with pytest.raises(scw_api.BillingApiError, match="non-PDF"):
+        call_tool("get_invoice_pdf", {"invoice_id": INVOICE["id"]}, None)
+
+
+def test_get_invoice_pdf_size_cap(monkeypatch):
+    monkeypatch.setenv("BILLING_MAX_PDF_BYTES", "10")
+    _mock_pdf_api(monkeypatch, ISSUED_INVOICE)
+    with pytest.raises(scw_api.BillingApiError, match="above the 10-byte cap"):
+        call_tool("get_invoice_pdf", {"invoice_id": INVOICE["id"]}, None)
+
+
+def test_get_invoice_pdf_invalid_args():
+    with pytest.raises(ValueError):
+        call_tool("get_invoice_pdf", {"invoice_id": ""}, None)
+    with pytest.raises(ValueError):
+        call_tool("get_invoice_pdf", {}, None)
