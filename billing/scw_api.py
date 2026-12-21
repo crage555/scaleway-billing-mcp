@@ -24,6 +24,11 @@ _log = logging.getLogger(__name__)
 
 API_BASE = "https://api.scaleway.com/billing/v2beta1"
 CATALOG_BASE = "https://api.scaleway.com/product-catalog/v2alpha1"
+# Budgets live in the STABLE billing/v2 API (verified against the official
+# scaleway-sdk-python: GET /billing/v2/budgets), NOT in v2beta1 where
+# invoices/consumptions live - the 404 in the first deployment came from
+# assuming the same version hosts both.
+BUDGETS_BASE = "https://api.scaleway.com/billing/v2"
 TIMEOUT_S = 15
 MAX_PAGE_SIZE = 100
 # fetch guards (issue #20): the function runs with a 60s timeout and
@@ -402,41 +407,64 @@ def list_budgets(offset: int = 0, limit: int = 20) -> dict:
     A budget caps the consumption of a scope (organization/project) per
     month; alerts notify when thresholds are crossed. Read-only: creating
     or changing budgets is a console action, deliberately out of scope.
-    Endpoint path follows the billing API convention (CLI mirror
-    `scw billing budget list`); verified at build time on first live call
-    - a wrong path would surface as a readable -32000 (404).
+
+    Verified against the official scaleway-sdk-python: budgets live in
+    the STABLE billing/v2 API (GET /billing/v2/budgets), and the Budget
+    object INLINES its alerts - there is no separate list-alerts
+    endpoint at all. So the API does the nesting for us; use
+    list_budget_alerts for the flattened view.
 
     Returns {'items', 'total_count', 'partial'} with early stop at
-    offset+limit; the linked alerts are NOT inlined (N+1 avoidance) -
-    use list_budget_alerts for them and join client-side on budget_id.
+    offset+limit.
     """
     return _list_all(
         "/budgets",
         {"organization_id": _organization_id()},
         "budgets",
         needed=offset + limit,
+        base=BUDGETS_BASE,
     )
 
 
 def list_budget_alerts(
     budget_id: str | None = None, offset: int = 0, limit: int = 20
 ) -> dict:
-    """List budget alerts, optionally filtered by budget (issue #44).
+    """List budget alerts, flattened client-side (issue #44).
 
-    Flat view (threshold per alert); budget_id is the join key from
-    list_budgets. Verify at build time whether the endpoint also
-    works without a budget filter; organization scoping comes from the
-    IAM key as with the other tools.
+    The billing/v2 API has NO list-endpoint for alerts - alerts are
+    inlined in each Budget object. This flattens them: fetch budgets
+    (full scan, bounded by the usual fetch guards; budgets are few),
+    then project every alert into a flat row carrying budget_id and
+    budget_name for the join back to list_budgets.
+
+    budget_id (optional) restricts the flattening to that budget.
     """
-    params = {"organization_id": _organization_id()}
-    if budget_id:
-        params["budget_id"] = budget_id
-    return _list_all(
-        "/budget-alerts",
-        params,
-        "budget_alerts",
-        needed=offset + limit,
+    data = _list_all(
+        "/budgets",
+        {"organization_id": _organization_id()},
+        "budgets",
+        base=BUDGETS_BASE,
     )
+    alerts: list = []
+    for budget in data["items"]:
+        if not isinstance(budget, dict):
+            continue
+        if budget_id and budget.get("id") != budget_id:
+            continue
+        for alert in budget.get("alerts") or []:
+            if not isinstance(alert, dict):
+                continue
+            row = dict(alert)
+            row.setdefault("budget_id", budget.get("id"))
+            row["budget_name"] = budget.get("name")
+            alerts.append(row)
+    total = len(alerts)
+    window = alerts[offset : offset + limit]
+    return {
+        "items": window,
+        "total_count": total,
+        "partial": data["partial"],
+    }
 
 
 def list_charges(
