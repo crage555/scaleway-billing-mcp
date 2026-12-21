@@ -314,6 +314,49 @@ def _list_all_token(
     }
 
 
+def list_budgets(offset: int = 0, limit: int = 20) -> dict:
+    """List billing budgets (issue #44).
+
+    A budget caps the consumption of a scope (organization/project) per
+    month; alerts notify when thresholds are crossed. Read-only: creating
+    or changing budgets is a console action, deliberately out of scope.
+    Endpoint path follows the billing API convention (CLI mirror
+    `scw billing budget list`); verified at build time on first live call
+    - a wrong path would surface as a readable -32000 (404).
+
+    Returns {'items', 'total_count', 'partial'} with early stop at
+    offset+limit; the linked alerts are NOT inlined (N+1 avoidance) -
+    use list_budget_alerts for them and join client-side on budget_id.
+    """
+    return _list_all(
+        "/budgets",
+        {"organization_id": _organization_id()},
+        "budgets",
+        needed=offset + limit,
+    )
+
+
+def list_budget_alerts(
+    budget_id: str | None = None, offset: int = 0, limit: int = 20
+) -> dict:
+    """List budget alerts, optionally filtered by budget (issue #44).
+
+    Flat view (threshold per alert); budget_id is the join key from
+    list_budgets. Verify at build time whether the endpoint also
+    works without a budget filter; organization scoping comes from the
+    IAM key as with the other tools.
+    """
+    params = {"organization_id": _organization_id()}
+    if budget_id:
+        params["budget_id"] = budget_id
+    return _list_all(
+        "/budget-alerts",
+        params,
+        "budget_alerts",
+        needed=offset + limit,
+    )
+
+
 def list_charges(
     start_date_after: str | None = None,
     end_date_before: str | None = None,

@@ -180,6 +180,62 @@ TOOLS = [
         },
     },
     {
+        "name": "list_budgets",
+        "description": (
+            "List Scaleway billing budgets: consumption_limit per month, "
+            "enabled flag and scope. Read-only - creating or changing "
+            "budgets happens in the Scaleway Console. Linked alerts are "
+            "NOT inlined; fetch them via list_budget_alerts and join on "
+            "budget_id. Paging via limit / offset."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Max budget rows to return (default 20, max 100).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of rows to skip (default 0).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "list_budget_alerts",
+        "description": (
+            "List budget alerts (flat view: threshold per alert), "
+            "optionally filtered to one budget via budget_id (the join "
+            "key from list_budgets). Read-only. Paging via limit / offset."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "budget_id": {
+                    "type": "string",
+                    "description": "Only alerts of this budget (from list_budgets).",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Max alert rows to return (default 20, max 100).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of rows to skip (default 0).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "list_taxes",
         "description": (
             "List consumption taxes (applied rates and tax values) for a "
