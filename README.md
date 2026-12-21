@@ -50,6 +50,27 @@ All arguments are strictly validated (`additionalProperties: false` on every
 schema) — bad values come back as `isError` results with a readable message,
 never as a 500.
 
+## Rate limits & bulk operation
+
+Two independent throttles stack in practice (observed 2026-12-21, extensive
+live testing) — plan bulk workloads around both:
+
+1. **Scaleway upstream API:** parallel bursts (≈4+ simultaneous calls) get
+   HTTP 429, most observably on the Product Catalog API. The server passes
+   the upstream `Retry-After` header through in the `-32000` error message
+   ("... retry after Ns") — use it to plan the backoff. The server
+   deliberately does **not** retry 429 in-call: pacing is client-owned.
+2. **Gateway (Vibe connectors):** an additional ~60s window per connector.
+   Its 429 payload carries `resetAt`/`windowSeconds`, but the effective
+   quota is **not documented platform-side** (`quota: null`) — trial and
+   error; treat the first gateway 429 as the batch limit signal.
+
+**Batching recommendation:** sequential calls (never parallel bursts),
+batches of 6–10, fail fast on the first 429, pause between batches and
+respect `Retry-After`/`resetAt`. For full catalog scans mind the sizes:
+global ≈1877 SKUs, region fr-par ≈439, zone fr-par-1 ≈475 — page through
+with `limit`/`offset` instead of one giant request.
+
 ## Response envelope
 
 Every `list_*` tool returns the same envelope (JSON string):
