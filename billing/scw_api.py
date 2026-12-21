@@ -10,6 +10,7 @@ SCW_SECRET_KEY.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import time
@@ -23,6 +24,9 @@ from scw_mcp.validate import env
 _log = logging.getLogger(__name__)
 
 API_BASE = "https://api.scaleway.com/billing/v2beta1"
+# Cap for the invoice-PDF payload (issue #23): huge base64 blobs break the
+# client-side sandbox limit; configurable via BILLING_MAX_PDF_BYTES.
+MAX_PDF_BYTES_DEFAULT = 4 * 1024 * 1024
 CATALOG_BASE = "https://api.scaleway.com/product-catalog/v2alpha1"
 # Budgets live in the STABLE billing/v2 API (verified against the official
 # scaleway-sdk-python: GET /billing/v2/budgets), NOT in v2beta1 where
@@ -264,6 +268,68 @@ def list_invoices(
 def get_invoice(invoice_id: str) -> dict:
     """Return a single invoice with details and download URL."""
     return _get_json(f"/invoices/{urllib.parse.quote(invoice_id, safe='')}")
+
+
+def get_invoice_pdf(invoice_id: str) -> dict:
+    """Fetch an issued invoice as PDF, Base64-encoded (issue #23).
+
+    Two-step for precise errors: fetch the invoice first - a voided or
+    not-yet-issued invoice has NO download_url and gets a clear message
+    instead of an opaque 404 from the download endpoint. The download
+    operation itself (verified against the SDK: GET
+    /billing/v2beta1/invoices/{id}/download) returns JSON with the PDF
+    base64-encoded (content/content_type), so it fits _get_json.
+
+    Returns {invoice_id, mime_type, size_bytes, data_base64}. The decoded
+    payload must start with %PDF- and stay under BILLING_MAX_PDF_BYTES
+    (default 4 MiB) - oversized or malformed payloads fail with a
+    readable error instead of breaking the client.
+    """
+    invoice = _get_json(f"/invoices/{urllib.parse.quote(invoice_id, safe='')}")
+    download_url = invoice.get("download_url")
+    if not isinstance(download_url, dict) or not (
+        download_url.get("invoice_url") or download_url.get("invoice_retry_url")
+    ):
+        raise BillingApiError(
+            f"Invoice {invoice_id} has no PDF available - it is voided or "
+            "not issued yet (no download_url). PDFs exist only for issued "
+            "invoices."
+        )
+
+    data = _get_json(f"/invoices/{urllib.parse.quote(invoice_id, safe='')}/download")
+    content = data.get("content")
+    content_type = data.get("content_type") or "application/pdf"
+    if not isinstance(content, str) or not content:
+        raise BillingApiError(
+            f"Scaleway Billing API returned no PDF content for invoice {invoice_id}"
+        )
+    try:
+        decoded = base64.b64decode(content, validate=True)
+    except Exception:
+        raise BillingApiError(
+            f"Scaleway Billing API returned invalid Base64 for invoice {invoice_id}"
+        ) from None
+    if not decoded.startswith(b"%PDF-"):
+        raise BillingApiError(
+            f"Scaleway Billing API returned a non-PDF payload for invoice {invoice_id}"
+        )
+
+    try:
+        max_bytes = int(env("BILLING_MAX_PDF_BYTES") or MAX_PDF_BYTES_DEFAULT)
+    except ValueError:
+        max_bytes = MAX_PDF_BYTES_DEFAULT
+    if len(decoded) > max_bytes:
+        raise BillingApiError(
+            f"Invoice PDF is {len(decoded)} bytes, above the "
+            f"{max_bytes}-byte cap (BILLING_MAX_PDF_BYTES) - fetch it "
+            "directly via the invoice download_url instead"
+        )
+    return {
+        "invoice_id": invoice_id,
+        "mime_type": content_type,
+        "size_bytes": len(decoded),
+        "data_base64": content,
+    }
 
 
 def _organization_id() -> str:

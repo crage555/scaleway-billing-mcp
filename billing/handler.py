@@ -56,6 +56,12 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
             raise ValueError("invoice_id must be a non-empty string")
         invoice = scw_api.get_invoice(invoice_id.strip())
         return json.dumps(invoice, ensure_ascii=False, indent=2)
+    if name == "get_invoice_pdf":
+        invoice_id = arguments.get("invoice_id")
+        if not isinstance(invoice_id, str) or not invoice_id.strip():
+            raise ValueError("invoice_id must be a non-empty string")
+        pdf = scw_api.get_invoice_pdf(invoice_id.strip())
+        return json.dumps(pdf, ensure_ascii=False, indent=2)
     if name == "list_consumption":
         limit, offset = _validated_paging(arguments)
         billing_period = _validated_billing_period(arguments)
