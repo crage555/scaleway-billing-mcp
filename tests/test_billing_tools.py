@@ -497,6 +497,8 @@ def test_tool_schemas_cover_handler_params():
             "limit",
             "offset",
         },
+        "list_budgets": {"limit", "offset"},
+        "list_budget_alerts": {"budget_id", "limit", "offset"},
     }
     from billing.tools import TOOLS
 
@@ -852,3 +854,82 @@ def test_list_charges_early_stop_and_params(monkeypatch):
     assert [r["resource_id"] for r in out["results"]] == [
         f"r-{i}" for i in range(10, 15)
     ]
+
+
+# ---- list_budgets / list_budget_alerts (issue #44) ----
+
+BUDGET = {
+    "id": "44444444-4444-4444-4444-444444444444",
+    "organization_id": "22222222-2222-2222-2222-222222222222",
+    "name": "mcp-hub-monthly",
+    "consumption_limit": {"units": "10", "nanos": 0},
+    "enabled": True,
+}
+ALERT = {
+    "id": "55555555-5555-5555-5555-555555555555",
+    "budget_id": BUDGET["id"],
+    "threshold": 0.8,
+    "period": "monthly",
+}
+
+
+def test_list_budgets_envelope(monkeypatch):
+    calls = []
+
+    def fake(offset=0, limit=20):
+        calls.append((offset, limit))
+        return {"items": [BUDGET], "total_count": 1, "partial": False}
+
+    monkeypatch.setattr(scw_api, "list_budgets", fake)
+    out = json.loads(call_tool("list_budgets", {}, None))
+    assert out["total"] == 1
+    assert out["results"] == [BUDGET]
+    assert out["filters"] == {"limit": 20, "offset": 0}
+    assert calls == [(0, 20)]
+
+
+def test_list_budget_alerts_filter_forwarded(monkeypatch):
+    captured = {}
+
+    def fake(budget_id=None, offset=0, limit=20):
+        captured.update(budget_id=budget_id, offset=offset, limit=limit)
+        return {"items": [ALERT], "total_count": 1, "partial": False}
+
+    monkeypatch.setattr(scw_api, "list_budget_alerts", fake)
+    out = json.loads(
+        call_tool("list_budget_alerts", {"budget_id": BUDGET["id"], "limit": 5}, None)
+    )
+    assert captured == {"budget_id": BUDGET["id"], "offset": 0, "limit": 5}
+    assert out["filters"] == {"limit": 5, "offset": 0, "budget_id": BUDGET["id"]}
+    assert out["results"] == [ALERT]
+
+
+def test_list_budget_alerts_invalid_args():
+    with pytest.raises(ValueError):
+        call_tool("list_budget_alerts", {"budget_id": ""}, None)
+    with pytest.raises(ValueError):
+        call_tool("list_budget_alerts", {"budget_id": 42}, None)
+
+
+def test_list_budgets_org_and_paths(monkeypatch):
+    """Budgets go to /budgets, alerts to /budget-alerts, both with the org id."""
+    requests = []
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        requests.append(url)
+        key = "budgets" if "/budgets?" in url else "budget_alerts"
+        page = {key: [{"id": "x"}], "total_count": 1}
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    json.loads(call_tool("list_budgets", {}, None))
+    json.loads(call_tool("list_budget_alerts", {"budget_id": "b-1"}, None))
+    assert requests[0].startswith("https://api.scaleway.com/billing/v2beta1/budgets?")
+    assert "organization_id=org-id-123" in requests[0]
+    assert requests[1].startswith(
+        "https://api.scaleway.com/billing/v2beta1/budget-alerts?"
+    )
+    assert "budget_id=b-1" in requests[1]
+    assert "organization_id=org-id-123" in requests[1]

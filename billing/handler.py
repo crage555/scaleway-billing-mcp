@@ -137,6 +137,40 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
             offset=offset,
             total=data["total_count"],
         )
+    if name == "list_budgets":
+        limit, offset = _validated_paging(arguments)
+        data = scw_api.list_budgets(offset=offset, limit=limit)
+        return wrap_result(
+            data["items"],
+            limit,
+            warnings=_partial_warning(data),
+            meta={"limit": limit, "offset": offset},
+            offset=offset,
+            total=data["total_count"],
+        )
+    if name == "list_budget_alerts":
+        limit, offset = _validated_paging(arguments)
+        budget_id = arguments.get("budget_id")
+        if budget_id is not None and (
+            not isinstance(budget_id, str) or not budget_id.strip()
+        ):
+            raise ValueError("budget_id must be a non-empty string")
+        data = scw_api.list_budget_alerts(
+            budget_id=budget_id.strip() if budget_id else None,
+            offset=offset,
+            limit=limit,
+        )
+        filters = {"limit": limit, "offset": offset}
+        if budget_id:
+            filters["budget_id"] = budget_id.strip()
+        return wrap_result(
+            data["items"],
+            limit,
+            warnings=_partial_warning(data),
+            meta=filters,
+            offset=offset,
+            total=data["total_count"],
+        )
     raise RuntimeError(f"Unknown tool: {name}")
 
 
