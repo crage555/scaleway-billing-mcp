@@ -1,9 +1,9 @@
-# Test gate: runs on PRs and pushes to main. Stdlib-only runtime code.
+# Test gate: runs on PRs (any base - covers stacked PRs) and pushes to
+# main. Stdlib-only runtime code.
 name: Test
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
