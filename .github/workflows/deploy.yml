@@ -18,14 +18,14 @@ jobs:
     # at bump time: git rev-parse <tag>^{commit} -- the tag stays in the
     # comment for legibility. (Annotated tag objects are NOT commit SHAs.)
     uses: crage555/scaleway-functions-deploy/.github/workflows/deploy.yml@6d47a7a1df88d1ee51bb63ae95ea1f2f765f47ba # v1.6.3
-    # Explicit secret contract instead of `inherit` (issue #21): the
-    # reusable workflow needs exactly these three; `inherit` would hand
-    # over every repo secret - today and for all future ones - to whatever
-    # the pinned workflow becomes.
-    secrets:
-      SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
-      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
-      SCW_DEFAULT_PROJECT_ID: ${{ secrets.SCW_DEFAULT_PROJECT_ID }}
+    # secrets: inherit is REQUIRED for now: the reusable workflow's
+    # workflow_call block declares NO secrets (only inputs), and GitHub
+    # rejects explicit secret maps for undeclared secrets with a
+    # startup_failure (observed 2026-12-21 after PR #59). Scoped secrets
+    # need an upstream secrets: declaration (SCW_ACCESS_KEY,
+    # SCW_SECRET_KEY, SCW_DEFAULT_PROJECT_ID[, SCW_ORGANIZATION_ID]);
+    # re-apply the explicit contract once upstream ships it.
+    secrets: inherit
     with:
       # Root bundle (NOT :scw_mcp): the deploy merges a :subdir bundle's
       # *contents* into the zip root — scw_mcp/http.py would shadow the stdlib
