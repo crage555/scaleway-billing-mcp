@@ -112,6 +112,74 @@ TOOLS = [
         },
     },
     {
+        "name": "list_charges",
+        "description": (
+            "Raw per-resource consumption charges (FinOps API) - which single "
+            "resource drives a product line, for any time window (not just "
+            "billing periods). Optional inclusive window via start_date_after / "
+            "end_date_before (RFC 3339 or YYYY-MM-DD); clamp_to_time_range=true "
+            "slices charges exactly to the window (partial charges for usage "
+            "overlapping the bounds), false returns only fully-contained "
+            "charges. Filters: resource_ids, skus, invoice_ids. Note: FinOps "
+            "data is calculated differently from consumption data - small "
+            "discrepancies are expected; resource_name is only set if the "
+            "product enabled the backend transfer. Paging via limit / offset."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "start_date_after": {
+                    "type": "string",
+                    "description": (
+                        "Window start, inclusive (RFC 3339 or YYYY-MM-DD; "
+                        "date-only means midnight UTC)."
+                    ),
+                },
+                "end_date_before": {
+                    "type": "string",
+                    "description": (
+                        "Window end, inclusive (RFC 3339 or YYYY-MM-DD; must "
+                        "not be before start_date_after)."
+                    ),
+                },
+                "resource_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Only charges for these resource IDs.",
+                },
+                "skus": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Only charges for these SKU IDs.",
+                },
+                "invoice_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Only charges on these invoice IDs.",
+                },
+                "clamp_to_time_range": {
+                    "type": "boolean",
+                    "description": (
+                        "true: charges overlapping the window are sliced to it "
+                        "(partial values); false: only fully-contained charges."
+                    ),
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Max charge rows to return (default 20, max 100).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of rows to skip (default 0).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "list_taxes",
         "description": (
             "List consumption taxes (applied rates and tax values) for a "

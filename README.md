@@ -41,6 +41,7 @@ Typical questions this server answers:
 | `list_consumption` | `billing_period` YYYY-MM (default: current month), `limit`/`offset` | Day-current spend per product/SKU for the period |
 | `list_discounts` | `limit`/`offset` | Discount balances (free-tier credit / vouchers): `mode`, `value_used`, `value_remaining` |
 | `list_taxes` | `billing_period` YYYY-MM (default: current month), `limit`/`offset` | Tax rates and values per period |
+| `list_charges` | `start_date_after`/`end_date_before` (RFC 3339 or YYYY-MM-DD, inclusive), `resource_ids`, `skus`, `invoice_ids`, `clamp_to_time_range`, `limit`/`offset` | Raw per-resource consumption charges (FinOps) — which resource drives a cost line, for any time window |
 
 All arguments are strictly validated (`additionalProperties: false` on every
 schema) — bad values come back as `isError` results with a readable message,
