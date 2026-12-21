@@ -171,6 +171,45 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
             offset=offset,
             total=data["total_count"],
         )
+    if name == "list_catalog_prices":
+        limit, offset = _validated_paging(arguments)
+        global_catalog = _validated_bool(arguments, "global_catalog")
+        region = _validated_opt_string(arguments, "region")
+        zone = _validated_opt_string(arguments, "zone")
+        datacenter = _validated_opt_string(arguments, "datacenter")
+        product_types = _validated_string_list(arguments, "product_types")
+        status = _validated_opt_string(arguments, "status")
+        data = scw_api.list_catalog_prices(
+            product_types=product_types,
+            status=status,
+            region=region,
+            zone=zone,
+            datacenter=datacenter,
+            global_catalog=global_catalog,
+            offset=offset,
+            limit=limit,
+        )
+        filters = {"limit": limit, "offset": offset}
+        if global_catalog is not None:
+            filters["global_catalog"] = global_catalog
+        if region:
+            filters["region"] = region
+        if zone:
+            filters["zone"] = zone
+        if datacenter:
+            filters["datacenter"] = datacenter
+        if product_types:
+            filters["product_types"] = product_types
+        if status:
+            filters["status"] = status
+        return wrap_result(
+            data["items"],
+            limit,
+            warnings=_partial_warning(data),
+            meta=filters,
+            offset=offset,
+            total=data["total_count"],
+        )
     raise RuntimeError(f"Unknown tool: {name}")
 
 
@@ -237,6 +276,15 @@ def _validated_string_list(arguments: dict, key: str) -> list[str] | None:
     ):
         raise ValueError(f"{key} must be a list of non-empty strings")
     return value or None
+
+
+def _validated_opt_string(arguments: dict, key: str) -> str | None:
+    value = arguments.get(key)
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{key} must be a non-empty string")
+    return value.strip()
 
 
 def _validated_bool(arguments: dict, key: str) -> bool | None:

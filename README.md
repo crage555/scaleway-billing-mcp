@@ -44,6 +44,7 @@ Typical questions this server answers:
 | `list_charges` | `start_date_after`/`end_date_before` (RFC 3339 or YYYY-MM-DD, inclusive), `resource_ids`, `skus`, `invoice_ids`, `clamp_to_time_range`, `limit`/`offset` | Raw per-resource consumption charges (FinOps) — which resource drives a cost line, for any time window |
 | `list_budgets` | `limit`/`offset` | Billing budgets: consumption limit per month, enabled flag, scope (read-only; configure budgets in the Console) |
 | `list_budget_alerts` | `budget_id` (optional, join key from `list_budgets`), `limit`/`offset` | Budget alerts (flat): thresholds per budget |
+| `list_catalog_prices` | Exactly one locality: `global_catalog` / `region` / `zone` / `datacenter`; optional `product_types`, `status`, `limit`/`offset` | Retail list prices per product/SKU (public Product Catalog) — "what would X cost?"; gross prices, no free-tier credits |
 
 All arguments are strictly validated (`additionalProperties: false` on every
 schema) — bad values come back as `isError` results with a readable message,

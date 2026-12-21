@@ -23,6 +23,7 @@ from scw_mcp.validate import env
 _log = logging.getLogger(__name__)
 
 API_BASE = "https://api.scaleway.com/billing/v2beta1"
+CATALOG_BASE = "https://api.scaleway.com/product-catalog/v2alpha1"
 TIMEOUT_S = 15
 MAX_PAGE_SIZE = 100
 # fetch guards (issue #20): the function runs with a 60s timeout and
@@ -53,8 +54,13 @@ def _auth_headers() -> dict:
     return {"X-Auth-Token": secret_key}
 
 
-def _get_json(path: str, params: dict | None = None) -> dict:
-    url = f"{API_BASE}{path}"
+def _get_json(
+    path: str,
+    params: dict | None = None,
+    base: str = API_BASE,
+    auth: bool = True,
+) -> dict:
+    url = f"{base}{path}"
     if params:
         url += "?" + urllib.parse.urlencode(params)
     try:
@@ -63,7 +69,10 @@ def _get_json(path: str, params: dict | None = None) -> dict:
         # 500/502/503/504) no longer fails a whole multi-page flow; 4xx
         # (incl. 429) raises immediately. Exhausted retries still surface as
         # SourceUnavailable -> 503 + Retry-After below.
-        body = get_with_retry(url, TIMEOUT_S, headers=_auth_headers())
+        # auth=False (issue #45): public catalog calls omit X-Auth-Token
+        # entirely — least exposure; the secret key never leaves the box
+        # for endpoints that do not need it.
+        body = get_with_retry(url, TIMEOUT_S, headers=_auth_headers() if auth else None)
         return json.loads(body.decode("utf-8"))
     except urllib.error.HTTPError as exc:
         if 500 <= exc.code <= 599:
@@ -113,6 +122,8 @@ def _list_all(
     params: dict,
     list_key: str,
     needed: int | None = None,
+    base: str = API_BASE,
+    auth: bool = True,
 ) -> dict:
     """Fetch pages until enough rows are collected.
 
@@ -138,11 +149,16 @@ def _list_all(
     page = 1
     start = time.monotonic()
     while True:
-        data = _get_json(path, {**params, "page": page, "page_size": MAX_PAGE_SIZE})
+        data = _get_json(
+            path,
+            {**params, "page": page, "page_size": MAX_PAGE_SIZE},
+            base=base,
+            auth=auth,
+        )
         items = data.get(list_key)
         if not isinstance(items, list):
             raise BillingApiError(
-                f"Unexpected Billing API response: missing '{list_key}' list."
+                f"Unexpected API response: missing '{list_key}' list."
             )
         if total_count is None:
             total_count = data.get("total_count", len(items))
@@ -312,6 +328,72 @@ def _list_all_token(
         "total_count": total_count if total_count is not None else len(collected),
         "partial": partial,
     }
+
+
+def list_catalog_prices(
+    product_types: list[str] | None = None,
+    status: str | None = None,
+    region: str | None = None,
+    zone: str | None = None,
+    datacenter: str | None = None,
+    global_catalog: bool | None = None,
+    offset: int = 0,
+    limit: int = 20,
+) -> dict:
+    """List catalog retail prices (issue #45, Product Catalog public API).
+
+    Answers "what would X cost?" — gross list prices per SKU/product
+    with locality and unit of measure; no authentication (the endpoint
+    is public), so the call omits X-Auth-Token entirely.
+
+    Exactly ONE locality must be set: global_catalog (bool), region,
+    zone or datacenter — validated client-side with a readable error
+    instead of an API 400. product_types filters by product family
+    (instance, object_storage, serverless_functions, ...), status by
+    lifecycle (e.g. ga / beta / eol).
+
+    API is v2alpha1 (alpha): the raw dicts are passed through as-is, so
+    unknown or renamed fields never break the tool; only the products
+    list and total_count are extracted. Catalog SKUs and billing SKUs
+    are NOT guaranteed to match 1:1 — the client joins on identifiers;
+    retail prices are gross list prices, free-tier credits and
+    discounts are not included (those live in the billing tools).
+    """
+    locality = [
+        ("global", global_catalog is not None),
+        ("region", region is not None),
+        ("zone", zone is not None),
+        ("datacenter", datacenter is not None),
+    ]
+    set_count = sum(1 for _, is_set in locality if is_set)
+    if set_count != 1:
+        raise BillingApiError(
+            "exactly one locality is required: global_catalog, region, "
+            "zone or datacenter"
+        )
+
+    params: dict = {}
+    if global_catalog is not None:
+        params["global"] = "true" if global_catalog else "false"
+    if region:
+        params["region"] = region
+    if zone:
+        params["zone"] = zone
+    if datacenter:
+        params["datacenter"] = datacenter
+    if product_types:
+        params["product_types"] = ",".join(product_types)
+    if status:
+        params["status"] = status
+
+    return _list_all(
+        "/public-catalog/products",
+        params,
+        "products",
+        needed=offset + limit,
+        base=CATALOG_BASE,
+        auth=False,
+    )
 
 
 def list_budgets(offset: int = 0, limit: int = 20) -> dict:

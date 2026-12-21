@@ -236,6 +236,63 @@ TOOLS = [
         },
     },
     {
+        "name": "list_catalog_prices",
+        "description": (
+            "Retail list prices per product/SKU from Scaleway's public "
+            'Product Catalog - answers "what would X cost?" (gross prices, '
+            "no free-tier credits or discounts; those live in the billing "
+            "tools). Exactly ONE locality required: global_catalog, region, "
+            "zone or datacenter. Optional filters: product_types (instance, "
+            "object_storage, serverless_functions, ...), status (ga / beta / "
+            "eol). Catalog SKUs and billing SKUs are not guaranteed to match "
+            "1:1 - join client-side on identifiers. API is alpha (v2alpha1); "
+            "unknown response fields are passed through, never an error. "
+            "Paging via limit / offset."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "global_catalog": {
+                    "type": "boolean",
+                    "description": "Use when a product is not tied to a locality (exactly one locality param).",
+                },
+                "region": {
+                    "type": "string",
+                    "description": "Region filter, e.g. fr-par (exactly one locality param).",
+                },
+                "zone": {
+                    "type": "string",
+                    "description": "Zone filter, e.g. fr-par-1 (exactly one locality param).",
+                },
+                "datacenter": {
+                    "type": "string",
+                    "description": "Datacenter filter (exactly one locality param).",
+                },
+                "product_types": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Product families to include (instance, object_storage, ...).",
+                },
+                "status": {
+                    "type": "string",
+                    "description": "Lifecycle status filter (e.g. ga, beta, eol).",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Max product rows to return (default 20, max 100).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of rows to skip (default 0).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "list_taxes",
         "description": (
             "List consumption taxes (applied rates and tax values) for a "

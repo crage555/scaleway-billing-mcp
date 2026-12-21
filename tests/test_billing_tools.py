@@ -499,6 +499,16 @@ def test_tool_schemas_cover_handler_params():
         },
         "list_budgets": {"limit", "offset"},
         "list_budget_alerts": {"budget_id", "limit", "offset"},
+        "list_catalog_prices": {
+            "global_catalog",
+            "region",
+            "zone",
+            "datacenter",
+            "product_types",
+            "status",
+            "limit",
+            "offset",
+        },
     }
     from billing.tools import TOOLS
 
@@ -933,3 +943,83 @@ def test_list_budgets_org_and_paths(monkeypatch):
     )
     assert "budget_id=b-1" in requests[1]
     assert "organization_id=org-id-123" in requests[1]
+
+
+# ---- list_catalog_prices (issue #45) ----
+
+PRODUCT = {
+    "sku": "/storage/obj/usage-new-gen-bucket-standard/fr-par",
+    "product_name": "Standard Multi-AZ",
+    "category_name": "Object Storage",
+    "locality": "fr-par",
+    "retail_price": {"currency_code": "EUR", "units": "0", "nanos": 10000000},
+    "unit_of_measure": "gigabyte_hour",
+    "status": "ga",
+}
+
+
+def test_list_catalog_prices_no_auth_and_params(monkeypatch):
+    """Catalog call: no X-Auth-Token header, catalog base URL, params on the wire."""
+    seen = {}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        seen["url"] = url
+        seen["headers"] = headers
+        page = {"products": [PRODUCT], "total_count": 1}
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(
+        call_tool(
+            "list_catalog_prices",
+            {"region": "fr-par", "product_types": ["object_storage"], "limit": 5},
+            None,
+        )
+    )
+    assert seen["url"].startswith(
+        "https://api.scaleway.com/product-catalog/v2alpha1/public-catalog/products?"
+    )
+    assert "region=fr-par" in seen["url"]
+    assert "product_types=object_storage" in seen["url"]
+    assert "page_size=100" in seen["url"]
+    assert seen["headers"] is None  # public endpoint: no secret key header
+    assert out["total"] == 1
+    assert out["results"] == [PRODUCT]
+    assert out["filters"]["region"] == "fr-par"
+
+
+def test_list_catalog_prices_locality_rules():
+    # no locality -> readable error before any HTTP call
+    with pytest.raises(scw_api.BillingApiError, match="exactly one locality"):
+        call_tool("list_catalog_prices", {}, None)
+    # two localities -> same readable error
+    with pytest.raises(scw_api.BillingApiError, match="exactly one locality"):
+        call_tool("list_catalog_prices", {"region": "fr-par", "zone": "fr-par-1"}, None)
+
+
+def test_list_catalog_prices_global(monkeypatch):
+    seen = {}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        seen["url"] = url
+        page = {"products": [], "total_count": 0}
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    json.loads(call_tool("list_catalog_prices", {"global_catalog": True}, None))
+    assert "global=true" in seen["url"]
+
+
+def test_list_catalog_prices_invalid_args():
+    # empty string counts as unset (consistent with the date validators)
+    # -> then the locality rule fires, before any HTTP call
+    with pytest.raises(scw_api.BillingApiError, match="exactly one locality"):
+        call_tool("list_catalog_prices", {"region": ""}, None)
+    with pytest.raises(ValueError):
+        call_tool("list_catalog_prices", {"product_types": "storage"}, None)
+    with pytest.raises(ValueError):
+        call_tool("list_catalog_prices", {"global_catalog": "yes"}, None)

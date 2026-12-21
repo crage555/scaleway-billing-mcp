@@ -37,4 +37,5 @@ def test_handler_imports_standalone(tmp_path, monkeypatch):
         "list_charges",
         "list_budgets",
         "list_budget_alerts",
+        "list_catalog_prices",
     }
