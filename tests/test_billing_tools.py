@@ -1149,3 +1149,63 @@ def test_429_without_retry_after_clean_message(monkeypatch):
     monkeypatch.setattr(scw_http, "http_open", fake_open)
     with pytest.raises(scw_api.BillingApiError, match="HTTP 429"):
         scw_api.get_invoice("some-id")
+
+
+# ---- status short-form mapping + list status (issue #51 live feedback) ----
+
+
+def test_catalog_status_short_forms_mapped(monkeypatch):
+    """ga/beta/eol are mapped server-side to the API's long forms."""
+    seen = {}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        seen["url"] = url
+        page = {"products": [], "total_count": 0}
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    json.loads(
+        call_tool(
+            "list_catalog_prices",
+            {"region": "fr-par", "status": ["ga", "beta", "eol"]},
+            None,
+        )
+    )
+    assert "status=general_availability" in seen["url"]
+    assert "status=public_beta" in seen["url"]
+    assert "status=end_of_life" in seen["url"]
+    assert "status=ga" not in seen["url"]
+
+
+def test_catalog_status_single_string_accepted(monkeypatch):
+    """A bare status string is accepted and normalized to one value."""
+    seen = {}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        seen["url"] = url
+        page = {"products": [], "total_count": 0}
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(
+        call_tool(
+            "list_catalog_prices",
+            {"region": "fr-par", "status": "general_availability"},
+            None,
+        )
+    )
+    assert "status=general_availability" in seen["url"]
+    assert out["filters"]["status"] == ["general_availability"]
+
+
+def test_catalog_status_invalid_rejected():
+    with pytest.raises(ValueError):
+        call_tool("list_catalog_prices", {"region": "fr-par", "status": 42}, None)
+    with pytest.raises(ValueError):
+        call_tool(
+            "list_catalog_prices", {"region": "fr-par", "status": ["ok", ""]}, None
+        )
