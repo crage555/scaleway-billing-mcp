@@ -33,8 +33,10 @@ Everything this repo executes or ships is pinned:
   comment) — never `@main`, never a bare tag (a retargeted tag could change
   what runs with access to the deploy secrets). Bump by resolving the new
   tag to its commit (`git rev-parse <tag>^{commit}`) after reading its
-  changes; pass only the explicit secret contract (SCW_ACCESS_KEY,
-  SCW_SECRET_KEY, SCW_DEFAULT_PROJECT_ID), never `secrets: inherit`. Since v1.6.2/v1.6.3 the deploy
+  changes. Secrets still flow via `secrets: inherit` for now — scoping
+  requires the reusable workflow to declare its secret contract in the
+  `workflow_call` block first (upstream pending); an explicit map for
+  undeclared secrets is rejected with a `startup_failure`. Since v1.6.2/v1.6.3 the deploy
   logs are **redacted by default** (`log_details: "0"`): no public base URL
   (its random namespace slug is not derivable from serverless.yml), no
   namespace/function IDs — not on the happy path (v1.6.2) and not on
