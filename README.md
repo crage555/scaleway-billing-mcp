@@ -153,7 +153,7 @@ preflight but fail at `update_function` with 403.
 Push to `main` triggers `.github/workflows/deploy.yml`
 (reusable workflow pinned by commit SHA — v1.6.3; secrets still via
 `inherit` until upstream declares its contract — `bundle:` merges the
-`scaleway-mcp-common` root at a SHA-pinned commit — currently the **v1.9 tag
+`scaleway-mcp-common` root at a SHA-pinned commit — currently the **v2.0-rc1 tag
 commit**, following release tags deliberately, not upstream `main`).
 `package.patterns` exclude this repo's metadata from the zip, so nothing
 collides. Setup steps, troubleshooting and 15 lessons learned:
