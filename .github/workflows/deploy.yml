@@ -36,7 +36,7 @@ jobs:
       # keeps scw_mcp/ intact; the phase-1 LICENSE collision is gone because
       # serverless.yml pattern-excludes this repo's metadata (patterns apply
       # to bundle files as well).
-      bundle: "crage555/scaleway-mcp-common@a601f5f268bf5b693c3b09f796078ef129c91adb"
+      bundle: "crage555/scaleway-mcp-common@2888d21217208d1a4701a6668ed39da6ab395c19"
       # issue #72 upstream: identifying details (public base URL with its
       # random slug, namespace/function IDs) stay OUT of the public run
       # logs. Default is already "0" - set explicitly to document intent.

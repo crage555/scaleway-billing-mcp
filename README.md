@@ -153,12 +153,12 @@ preflight but fail at `update_function` with 403.
 Push to `main` triggers `.github/workflows/deploy.yml`
 (reusable workflow pinned by commit SHA — v1.6.4, secrets via the
 explicit three-secret contract, no `secrets: inherit` — `bundle:` merges the
-`scaleway-mcp-common` root at a SHA-pinned commit — currently `a601f5f`
-(post-v2.0: RFC 9728 protected-resource metadata only served with a
-configured authorization server; unknown `.well-known` GETs answer 404;
-RFC 8414 path always 404; SEP-2127 MCP Server Card at `/server-card`;
-AS-gated 401 resource_metadata. Pins follow release tags deliberately;
-this pin is ahead of the next tag).
+`scaleway-mcp-common` root at a SHA-pinned commit — currently the **v2.1
+tag commit** (following release tags deliberately, not upstream `main`;
+v2.1: RFC 9728 protected-resource metadata only served with a configured
+authorization server, unknown `.well-known` GETs answer 404, RFC 8414 path
+always 404, SEP-2127 MCP Server Card at `/server-card`, AS-gated 401
+resource_metadata).
 `package.patterns` exclude this repo's metadata from the zip, so nothing
 collides. Setup steps, troubleshooting and 15 lessons learned:
 [docs/deploy-runbook.md](docs/deploy-runbook.md).
