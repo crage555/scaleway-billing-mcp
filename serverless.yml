@@ -51,5 +51,8 @@ functions:
     sandbox: v2
     memoryLimit: 256
     minScale: 0              # cost-optimized, cold start accepted
-    maxScale: 2
+    maxScale: 1              # single-tenant billing MCP: calls are sequential
+                             # by design (see README rate limits) - one warm
+                             # instance serves every request; extra instances
+                             # would never see a second concurrent request
     timeout: 60s
