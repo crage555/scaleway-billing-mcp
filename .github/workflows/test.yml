@@ -33,9 +33,9 @@ jobs:
           mkdir -p .test-vendor/common
           git -C .test-vendor/common init -q
           git -C .test-vendor/common remote add origin https://github.com/crage555/scaleway-mcp-common
-          git -C .test-vendor/common fetch -q --depth 1 origin a601f5f268bf5b693c3b09f796078ef129c91adb
+          git -C .test-vendor/common fetch -q --depth 1 origin 2888d21217208d1a4701a6668ed39da6ab395c19
           commit=$(git -C .test-vendor/common rev-parse FETCH_HEAD)
-          if [ "$commit" != "a601f5f268bf5b693c3b09f796078ef129c91adb" ]; then
+          if [ "$commit" != "2888d21217208d1a4701a6668ed39da6ab395c19" ]; then
             echo "vendored scw_mcp commit mismatch: $commit" >&2; exit 1
           fi
           git -C .test-vendor/common checkout -q FETCH_HEAD
