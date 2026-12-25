@@ -78,6 +78,39 @@ TOOLS = [
         },
     },
     {
+        "name": "export_invoices",
+        "description": (
+            "Export invoices as CSV (the Billing API's standard export) - "
+            "inline as {mime_type, size_bytes, data_text}; save data_text "
+            "as a .csv file for the user. All filters optional, applied "
+            "server-side: billing_period_start_after/before (YYYY-MM-DD, "
+            "sent as midnight UTC; boundary semantics per the API) and "
+            "invoice_type (periodic, purchase, credit_note). Payload "
+            "capped at 4 MiB (BILLING_MAX_CSV_BYTES) - narrow the export "
+            "via the filters if exceeded."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "billing_period_start_after": {
+                    "type": "string",
+                    "description": "Only invoices starting after this date (YYYY-MM-DD).",
+                },
+                "billing_period_start_before": {
+                    "type": "string",
+                    "description": "Only invoices starting before this date (YYYY-MM-DD).",
+                },
+                "invoice_type": {
+                    "type": "string",
+                    "enum": ["periodic", "purchase", "credit_note"],
+                    "description": "Filter by invoice type.",
+                },
+            },
+            "required": [],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "list_consumption",
         "description": (
             "Day-current Scaleway consumption per product for a billing "

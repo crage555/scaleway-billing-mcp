@@ -24,6 +24,13 @@ from scw_mcp.validate import env
 _log = logging.getLogger(__name__)
 
 API_BASE = "https://api.scaleway.com/billing/v2beta1"
+# Cap for the invoice-CSV export payload (issue #78), aligned with the PDF cap:
+# huge inline payloads break the client-side memory limit. Configurable via
+# BILLING_MAX_CSV_BYTES.
+MAX_CSV_BYTES_DEFAULT = 4 * 1024 * 1024
+# ExportInvoices invoice_type values (SDK InvoiceType enum; credit_note added
+# per the SDK - the issue text listed only periodic|purchase).
+EXPORT_INVOICE_TYPES = ("periodic", "purchase", "credit_note")
 # Cap for the invoice-PDF payload (issue #23): huge base64 blobs break the
 # client-side sandbox limit; configurable via BILLING_MAX_PDF_BYTES.
 MAX_PDF_BYTES_DEFAULT = 4 * 1024 * 1024
@@ -329,6 +336,85 @@ def get_invoice_pdf(invoice_id: str) -> dict:
         "mime_type": content_type,
         "size_bytes": len(decoded),
         "data_base64": content,
+    }
+
+
+def export_invoices(
+    billing_period_start_after: str | None = None,
+    billing_period_start_before: str | None = None,
+    invoice_type: str | None = None,
+) -> dict:
+    """Export invoices as CSV, returned inline as text (issue #78).
+
+    The Billing API's ExportInvoices operation (verified against the SDK:
+    GET /billing/v2beta1/export-invoices) returns a ScwFile - the CSV
+    Base64-encoded in JSON - so it fits _get_json like the invoice PDF
+    download. Unlike the CLI (which writes to disk), an MCP server has no
+    agent-local filesystem: the CSV is decoded here and handed to the agent
+    as data_text for file delivery.
+
+    Filters are pass-through and applied SERVER-SIDE by the API (the export
+    endpoint supports them, unlike the plain list endpoint where the date
+    filters are applied locally). Dates are validated with the established
+    _parse_date and sent as ISO-8601 midnight UTC; boundary semantics are
+    the API's ("start date greater than billing_period_start"). invoice_type
+    is validated client-side against the SDK's InvoiceType enum minus the
+    unknown_type sentinel - a readable ValueError before any API call.
+
+    Returns {mime_type, size_bytes, data_text}. The decoded payload must be
+    valid UTF-8 and stay under BILLING_MAX_CSV_BYTES (default 4 MiB) -
+    oversized or malformed payloads fail with a readable error.
+    """
+    if invoice_type is not None and invoice_type not in EXPORT_INVOICE_TYPES:
+        raise ValueError(
+            f"invoice_type must be one of {', '.join(EXPORT_INVOICE_TYPES)}, "
+            f"got {invoice_type!r}"
+        )
+
+    params: dict = {"organization_id": _organization_id()}
+    if billing_period_start_after is not None:
+        after = _parse_date(billing_period_start_after, "billing_period_start_after")
+        params["billing_period_start_after"] = f"{after.isoformat()}T00:00:00Z"
+    if billing_period_start_before is not None:
+        before = _parse_date(billing_period_start_before, "billing_period_start_before")
+        params["billing_period_start_before"] = f"{before.isoformat()}T00:00:00Z"
+    if invoice_type is not None:
+        params["invoice_type"] = invoice_type
+
+    data = _get_json("/export-invoices", params)
+    content = data.get("content")
+    content_type = data.get("content_type") or "text/csv"
+    if not isinstance(content, str) or not content:
+        raise BillingApiError(
+            "Scaleway Billing API returned no CSV content for the invoice export"
+        )
+    try:
+        decoded = base64.b64decode(content, validate=True)
+    except Exception:
+        raise BillingApiError(
+            "Scaleway Billing API returned invalid Base64 for the invoice export"
+        ) from None
+    try:
+        text = decoded.decode("utf-8")
+    except UnicodeDecodeError:
+        raise BillingApiError(
+            "Scaleway Billing API returned a non-UTF-8 payload for the invoice export"
+        ) from None
+
+    try:
+        max_bytes = int(env("BILLING_MAX_CSV_BYTES") or MAX_CSV_BYTES_DEFAULT)
+    except ValueError:
+        max_bytes = MAX_CSV_BYTES_DEFAULT
+    if len(decoded) > max_bytes:
+        raise BillingApiError(
+            f"Invoice CSV export is {len(decoded)} bytes, above the "
+            f"{max_bytes}-byte cap (BILLING_MAX_CSV_BYTES) - narrow the "
+            "export with the date filters or invoice_type"
+        )
+    return {
+        "mime_type": content_type,
+        "size_bytes": len(decoded),
+        "data_text": text,
     }
 
 
