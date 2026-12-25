@@ -155,10 +155,10 @@ Push to `main` triggers `.github/workflows/deploy.yml`
 explicit three-secret contract, no `secrets: inherit` — `bundle:` merges the
 `scaleway-mcp-common` root at a SHA-pinned commit — currently the **v2.1
 tag commit** (following release tags deliberately, not upstream `main`;
-v2.1: RFC 9728 protected-resource metadata only served with a configured
-authorization server, unknown `.well-known` GETs answer 404, RFC 8414 path
-always 404, SEP-2127 MCP Server Card at `/server-card`, AS-gated 401
-resource_metadata).
+v2.2: `BackendUnavailable` base class, source registry and
+`cached_readiness` in `scw_mcp.cache` — infra for blob-source consumers,
+unused here (no blob sources; the readiness probe is a pure env-presence
+check). The v2.1 discovery hardening line is unchanged beneath).
 `package.patterns` exclude this repo's metadata from the zip, so nothing
 collides. Setup steps, troubleshooting and 15 lessons learned:
 [docs/deploy-runbook.md](docs/deploy-runbook.md).
