@@ -485,6 +485,11 @@ def test_tool_schemas_cover_handler_params():
         "list_invoices": {"limit", "offset", "started_after", "started_before"},
         "get_invoice": {"invoice_id"},
         "get_invoice_pdf": {"invoice_id"},
+        "export_invoices": {
+            "billing_period_start_after",
+            "billing_period_start_before",
+            "invoice_type",
+        },
         "list_consumption": {"billing_period", "limit", "offset"},
         "list_discounts": {"limit", "offset"},
         "list_taxes": {"billing_period", "limit", "offset"},
@@ -1277,3 +1282,104 @@ def test_get_invoice_pdf_invalid_args():
         call_tool("get_invoice_pdf", {"invoice_id": ""}, None)
     with pytest.raises(ValueError):
         call_tool("get_invoice_pdf", {}, None)
+
+
+# ---- export_invoices (issue #78) ----
+
+CSV_TEXT = "id,number,state,total_taxed\n11111111-…,2026-001,delivered,42.50\n"
+
+
+def _mock_export_api(monkeypatch, body=None):
+    import base64 as b64
+    import io
+
+    captured = {}
+
+    payload = body or {
+        "content": b64.b64encode(CSV_TEXT.encode()).decode(),
+        "content_type": "text/csv",
+    }
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        captured["url"] = url
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    return captured
+
+
+def test_export_invoices_happy_path_with_filters(monkeypatch):
+    captured = _mock_export_api(monkeypatch)
+    out = json.loads(
+        call_tool(
+            "export_invoices",
+            {
+                "billing_period_start_after": "2026-01-01",
+                "billing_period_start_before": "2026-12-31",
+                "invoice_type": "periodic",
+            },
+            None,
+        )
+    )
+    assert out["mime_type"] == "text/csv"
+    assert out["size_bytes"] == len(CSV_TEXT.encode())
+    assert out["data_text"] == CSV_TEXT
+    assert "/export-invoices?" in captured["url"]
+    assert "organization_id=org-id-123" in captured["url"]
+    assert "billing_period_start_after=2026-01-01T00%3A00%3A00Z" in captured["url"]
+    assert "billing_period_start_before=2026-12-31T00%3A00%3A00Z" in captured["url"]
+    assert "invoice_type=periodic" in captured["url"]
+
+
+def test_export_invoices_no_filters_scope_only(monkeypatch):
+    captured = _mock_export_api(monkeypatch)
+    out = json.loads(call_tool("export_invoices", {}, None))
+    assert out["data_text"] == CSV_TEXT
+    assert "organization_id=org-id-123" in captured["url"]
+    assert "billing_period" not in captured["url"]
+    assert "invoice_type" not in captured["url"]
+
+
+def test_export_invoices_invalid_invoice_type():
+    with pytest.raises(ValueError, match="periodic, purchase, credit_note"):
+        call_tool("export_invoices", {"invoice_type": "monthly"}, None)
+
+
+def test_export_invoices_credit_note_accepted(monkeypatch):
+    captured = _mock_export_api(monkeypatch)
+    json.loads(call_tool("export_invoices", {"invoice_type": "credit_note"}, None))
+    assert "invoice_type=credit_note" in captured["url"]
+
+
+def test_export_invoices_bad_date():
+    with pytest.raises(scw_api.BillingApiError, match="not a valid date"):
+        call_tool("export_invoices", {"billing_period_start_after": "Januar"}, None)
+
+
+def test_export_invoices_size_cap(monkeypatch):
+    monkeypatch.setenv("BILLING_MAX_CSV_BYTES", "10")
+    _mock_export_api(monkeypatch)
+    with pytest.raises(scw_api.BillingApiError, match="above the 10-byte cap"):
+        call_tool("export_invoices", {}, None)
+
+
+def test_export_invoices_invalid_base64(monkeypatch):
+    _mock_export_api(monkeypatch, body={"content": "!!!not-base64!!!"})
+    with pytest.raises(scw_api.BillingApiError, match="invalid Base64"):
+        call_tool("export_invoices", {}, None)
+
+
+def test_export_invoices_non_utf8(monkeypatch):
+    import base64 as b64
+
+    _mock_export_api(
+        monkeypatch, body={"content": b64.b64encode(b"\xff\xfe\x00").decode()}
+    )
+    with pytest.raises(scw_api.BillingApiError, match="non-UTF-8"):
+        call_tool("export_invoices", {}, None)
+
+
+def test_export_invoices_empty_content(monkeypatch):
+    _mock_export_api(monkeypatch, body={"content": ""})
+    with pytest.raises(scw_api.BillingApiError, match="no CSV content"):
+        call_tool("export_invoices", {}, None)
