@@ -150,7 +150,7 @@ Smoke checks against the deployed function (no token needed):
 
 ```bash
 B=https://<ns>-<function>.functions.fnc.fr-par.scw.cloud
-curl -s $B/health                                   # 200 {"status": "healthy", ...}
+curl -s $B/health                                   # 200 {"status": "healthy", "ready": true, ...} — first call runs the readiness probe (one API round-trip)
 curl -s $B/server-card                               # 200 — SEP-2127 server card (the discovery surface)
 curl -s $B/.well-known/oauth-protected-resource    # 404 — no AS configured (scw_mcp v2.1+: nothing to discover, not a deploy failure)
 curl -s -X POST $B/ -d '{}'                        # 401 + WWW-Authenticate: Bearer
@@ -160,13 +160,26 @@ curl -s -X POST $B/ -H "Authorization: Bearer $TOKEN" \
 ```
 
 ### 12. Readiness + unavailability wiring
-`/health` is only a real smoke check if it verifies configuration: the
-handler wires a `readiness` callback that checks the **presence** of the
-namespace secrets (`MCP_TOKEN_BILLING`, `BILLING_SECRET_KEY`,
-`BILLING_ORGANIZATION_ID` — values never leave the env). Missing secret →
-HTTP 503, `"status": "degraded"`, `missing_secrets` list. Post-deploy, the
-Lesson 11 smoke check (`curl /health`) now catches misconfiguration before
-the first user tool call.
+`/health` is only a real smoke check if it verifies configuration — and
+since the readiness deepening (issue #74) it does so in two tiers:
+
+- **Env presence** (uncached, zero I/O): missing namespace secret
+  (`MCP_TOKEN_BILLING`, `BILLING_SECRET_KEY`, `BILLING_ORGANIZATION_ID`)
+  → HTTP 503, `"status": "degraded"`, `missing_secrets` list —
+  misconfiguration stays a first-class, deterministic check.
+- **Credential + backend probe** (cached): with secrets present, one cheap
+  authenticated call (discounts, `page_size=1`) proves the key is valid
+  and the Billing API is reachable. A revoked key or Scaleway outage →
+  503 with `error_kind` (`auth_error` / `backend_unavailable` /
+  `api_error`) — surfaced **before** the first user tool call fails.
+  `cached_readiness` bounds the amplification of the public endpoint to
+  one real probe per `BILLING_READINESS_TTL_S` (default 120 s) per
+  instance; the first `/health` on a cold instance costs one bounded
+  API round-trip, subsequent answers come from the cache.
+
+Post-deploy, the Lesson 11 smoke check (`curl /health`) now catches both
+misconfiguration and credential/outage problems before the first user
+tool call.
 Backend unavailability is a **transport condition, not a tool failure**:
 `scw_api.SourceUnavailable` (URLError/timeout/OSError, Scaleway 5xx) is
 declared via `unavailable_exceptions` → the gateway answers HTTP 503 with

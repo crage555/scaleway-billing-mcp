@@ -84,7 +84,11 @@ Secrets never live in this repository. Two layers:
   namespace environment and rejected by the platform — hence the
   non-reserved `BILLING_*` names (deploy-runbook lesson 8).
 
-The MCP endpoint is public by design (Scaleway Functions privacy `public`);
+`GET /health` is public and runs an authenticated readiness probe
+(credentials + backend reachability); the amplification is bounded by a
+lock-guarded TTL cache — at most one probe per
+`BILLING_READINESS_TTL_S` (default 120 s) per instance — on top of the
+pre-auth rate limit. The MCP endpoint is public by design (Scaleway Functions privacy `public`);
 its protection is the timing-safe Bearer check plus the pre-auth and
 post-auth rate limits of the `scw_mcp` gateway — not repo visibility.
 
