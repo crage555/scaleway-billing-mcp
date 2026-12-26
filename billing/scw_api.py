@@ -173,14 +173,24 @@ def _list_all(
     needed: int | None = None,
     base: str = API_BASE,
     auth: bool = True,
+    token_paging: bool = False,
 ) -> dict:
     """Fetch pages until enough rows are collected.
+
+    One page-walk implementation for both pagination styles
+    (consolidated from the former _list_all/_list_all_token twins):
+
+    - page-number pagination (token_paging=False, the default): sends
+      page=N per request and stops on a short page.
+    - token pagination (token_paging=True, e.g. the FinOps /charges
+      endpoint): walks page_token/next_page_token, page numbers are not
+      part of the protocol; stops when the API sends no next token.
 
     Stops as soon as `needed` (offset + limit) rows are collected when
     `needed` is given (early stop for tools without local filtering), or
     after the last page otherwise (full scan for local filtering). Two
-    guards bound the worst case against the 60s function timeout and the
-    256 MB memory limit:
+    guards bound the worst case against the 60s function timeout and
+    the 256 MB memory limit:
 
     - FETCH_BUDGET_S: stop fetching further pages once elapsed; the result
       is marked partial and the handler adds an envelope warning.
@@ -188,33 +198,42 @@ def _list_all(
       marking.
 
     Returns {'items': [...], 'total_count': int, 'partial': bool}.
-    total_count is the API's overall total (from the first page), not the
-    number of collected rows; the limit/offset window is applied exactly
-    once by wrap_result in the handler (issue #15 lesson).
+    total_count is the API's overall total (from the first page that
+    provides one), not the number of collected rows; when the API never
+    provides it, the number of collected rows is reported (verified at
+    build time for the token-paginated endpoints). The limit/offset
+    window is applied exactly once by wrap_result in the handler
+    (issue #15 lesson).
     """
     collected: list = []
     total_count = None
     partial = False
     page = 1
+    page_token = None
     start = time.monotonic()
     while True:
-        data = _get_json(
-            path,
-            {**params, "page": page, "page_size": MAX_PAGE_SIZE},
-            base=base,
-            auth=auth,
-        )
+        page_params = {**params, "page_size": MAX_PAGE_SIZE}
+        if token_paging:
+            if page_token:
+                page_params["page_token"] = page_token
+        else:
+            page_params["page"] = page
+        data = _get_json(path, page_params, base=base, auth=auth)
         items = data.get(list_key)
         if not isinstance(items, list):
             raise BillingApiError(
                 f"Unexpected API response: missing '{list_key}' list."
             )
         if total_count is None:
-            total_count = data.get("total_count", len(items))
+            total_count = data.get("total_count")
         collected.extend(items)
         if needed is not None and len(collected) >= needed:
             break
-        if len(items) < MAX_PAGE_SIZE:
+        if token_paging:
+            page_token = data.get("next_page_token")
+            if not page_token:
+                break
+        elif len(items) < MAX_PAGE_SIZE:
             break
         if len(collected) >= MAX_TOTAL_ITEMS:
             partial = True
@@ -311,6 +330,38 @@ def get_invoice(invoice_id: str) -> dict:
     return _get_json(f"/invoices/{urllib.parse.quote(invoice_id, safe='')}")
 
 
+def _b64_content(data: dict, what: str, subject: str) -> tuple[str, bytes]:
+    """Content-presence check + strict Base64 decode with readable errors.
+
+    Shared by the two ScwFile consumers (invoice PDF, invoice CSV export):
+    both fetch a Base64-encoded payload in JSON and need the same
+    defense - missing content and invalid Base64 fail readable instead
+    of crashing or passing garbage downstream. Returns the original
+    content string (the PDF envelope hands it through unchanged) and the
+    decoded bytes.
+    """
+    content = data.get("content")
+    if not isinstance(content, str) or not content:
+        raise BillingApiError(
+            f"Scaleway Billing API returned no {what} content for {subject}"
+        )
+    try:
+        decoded = base64.b64decode(content, validate=True)
+    except Exception:
+        raise BillingApiError(
+            f"Scaleway Billing API returned invalid Base64 for {subject}"
+        ) from None
+    return content, decoded
+
+
+def _capped_max_bytes(env_name: str, default: int) -> int:
+    """Configurable payload cap with a safe fallback (single source)."""
+    try:
+        return int(env(env_name) or default)
+    except ValueError:
+        return default
+
+
 def get_invoice_pdf(invoice_id: str) -> dict:
     """Fetch an issued invoice as PDF, Base64-encoded (issue #23).
 
@@ -338,27 +389,14 @@ def get_invoice_pdf(invoice_id: str) -> dict:
         )
 
     data = _get_json(f"/invoices/{urllib.parse.quote(invoice_id, safe='')}/download")
-    content = data.get("content")
     content_type = data.get("content_type") or "application/pdf"
-    if not isinstance(content, str) or not content:
-        raise BillingApiError(
-            f"Scaleway Billing API returned no PDF content for invoice {invoice_id}"
-        )
-    try:
-        decoded = base64.b64decode(content, validate=True)
-    except Exception:
-        raise BillingApiError(
-            f"Scaleway Billing API returned invalid Base64 for invoice {invoice_id}"
-        ) from None
+    content, decoded = _b64_content(data, "PDF", f"invoice {invoice_id}")
     if not decoded.startswith(b"%PDF-"):
         raise BillingApiError(
             f"Scaleway Billing API returned a non-PDF payload for invoice {invoice_id}"
         )
 
-    try:
-        max_bytes = int(env("BILLING_MAX_PDF_BYTES") or MAX_PDF_BYTES_DEFAULT)
-    except ValueError:
-        max_bytes = MAX_PDF_BYTES_DEFAULT
+    max_bytes = _capped_max_bytes("BILLING_MAX_PDF_BYTES", MAX_PDF_BYTES_DEFAULT)
     if len(decoded) > max_bytes:
         raise BillingApiError(
             f"Invoice PDF is {len(decoded)} bytes, above the "
@@ -436,18 +474,8 @@ def export_invoices(
                 "workaround, issue #81)."
             ) from None
         raise
-    content = data.get("content")
     content_type = data.get("content_type") or "text/csv"
-    if not isinstance(content, str) or not content:
-        raise BillingApiError(
-            "Scaleway Billing API returned no CSV content for the invoice export"
-        )
-    try:
-        decoded = base64.b64decode(content, validate=True)
-    except Exception:
-        raise BillingApiError(
-            "Scaleway Billing API returned invalid Base64 for the invoice export"
-        ) from None
+    _, decoded = _b64_content(data, "CSV", "the invoice export")
     try:
         text = decoded.decode("utf-8")
     except UnicodeDecodeError:
@@ -455,10 +483,7 @@ def export_invoices(
             "Scaleway Billing API returned a non-UTF-8 payload for the invoice export"
         ) from None
 
-    try:
-        max_bytes = int(env("BILLING_MAX_CSV_BYTES") or MAX_CSV_BYTES_DEFAULT)
-    except ValueError:
-        max_bytes = MAX_CSV_BYTES_DEFAULT
+    max_bytes = _capped_max_bytes("BILLING_MAX_CSV_BYTES", MAX_CSV_BYTES_DEFAULT)
     if len(decoded) > max_bytes:
         raise BillingApiError(
             f"Invoice CSV export is {len(decoded)} bytes, above the "
@@ -554,54 +579,6 @@ def _parse_timestamp(value: str, label: str) -> datetime:
     raise BillingApiError(
         f"{label} is not a valid timestamp (YYYY-MM-DD or RFC 3339): {value!r}"
     )
-
-
-def _list_all_token(
-    path: str,
-    params: dict,
-    list_key: str,
-    needed: int | None = None,
-) -> dict:
-    """Token-walk variant of _list_all for token-paginated endpoints
-    (issue #22): walks page_token/next_page_token instead of page numbers.
-    Same guards (fetch budget, item cap) and the same result shape as
-    _list_all; total_count falls back to the number of collected rows when
-    the API does not provide it (verified at build time).
-    """
-    collected: list = []
-    total_count = None
-    partial = False
-    page_token = None
-    start = time.monotonic()
-    while True:
-        page_params = {**params, "page_size": MAX_PAGE_SIZE}
-        if page_token:
-            page_params["page_token"] = page_token
-        data = _get_json(path, page_params)
-        items = data.get(list_key)
-        if not isinstance(items, list):
-            raise BillingApiError(
-                f"Unexpected Billing API response: missing '{list_key}' list."
-            )
-        if total_count is None:
-            total_count = data.get("total_count")
-        collected.extend(items)
-        if needed is not None and len(collected) >= needed:
-            break
-        page_token = data.get("next_page_token")
-        if not page_token:
-            break
-        if len(collected) >= MAX_TOTAL_ITEMS:
-            partial = True
-            break
-        if time.monotonic() - start > FETCH_BUDGET_S:
-            partial = True
-            break
-    return {
-        "items": collected,
-        "total_count": total_count if total_count is not None else len(collected),
-        "partial": partial,
-    }
 
 
 def list_catalog_prices(
@@ -820,7 +797,9 @@ def list_charges(
     if clamp_to_time_range is not None:
         params["clampToTimeRange"] = "true" if clamp_to_time_range else "false"
 
-    return _list_all_token("/charges", params, "charges", needed=offset + limit)
+    return _list_all(
+        "/charges", params, "charges", needed=offset + limit, token_paging=True
+    )
 
 
 def list_taxes(

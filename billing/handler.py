@@ -65,16 +65,10 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
             total=data["total_count"],
         )
     if name == "get_invoice":
-        invoice_id = arguments.get("invoice_id")
-        if not isinstance(invoice_id, str) or not invoice_id.strip():
-            raise ValueError("invoice_id must be a non-empty string")
-        invoice = scw_api.get_invoice(invoice_id.strip())
+        invoice = scw_api.get_invoice(_validated_invoice_id(arguments))
         return json.dumps(invoice, ensure_ascii=False, indent=2)
     if name == "get_invoice_pdf":
-        invoice_id = arguments.get("invoice_id")
-        if not isinstance(invoice_id, str) or not invoice_id.strip():
-            raise ValueError("invoice_id must be a non-empty string")
-        pdf = scw_api.get_invoice_pdf(invoice_id.strip())
+        pdf = scw_api.get_invoice_pdf(_validated_invoice_id(arguments))
         return json.dumps(pdf, ensure_ascii=False, indent=2)
     if name == "export_invoices":
         start_after = arguments.get("billing_period_start_after")
@@ -93,35 +87,21 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
             invoice_type=(invoice_type.strip() if invoice_type else None),
         )
         return json.dumps(csv, ensure_ascii=False, indent=2)
-    if name == "list_invoice_lines":
-        invoice_id = arguments.get("invoice_id")
-        if not isinstance(invoice_id, str) or not invoice_id.strip():
-            raise ValueError("invoice_id must be a non-empty string")
+    if name in ("list_invoice_lines", "list_discount_lines"):
+        # both tools differ only in the backend function (issue #79 twins)
+        invoice_id = _validated_invoice_id(arguments)
         limit, offset = _validated_paging(arguments)
-        data = scw_api.list_invoice_lines(
-            invoice_id.strip(), offset=offset, limit=limit
+        fetch = (
+            scw_api.list_invoice_lines
+            if name == "list_invoice_lines"
+            else scw_api.list_discount_lines
         )
+        data = fetch(invoice_id, offset=offset, limit=limit)
         return wrap_result(
             data["items"],
             limit,
             warnings=_partial_warning(data),
-            meta={"invoice_id": invoice_id.strip(), "limit": limit, "offset": offset},
-            offset=offset,
-            total=data["total_count"],
-        )
-    if name == "list_discount_lines":
-        invoice_id = arguments.get("invoice_id")
-        if not isinstance(invoice_id, str) or not invoice_id.strip():
-            raise ValueError("invoice_id must be a non-empty string")
-        limit, offset = _validated_paging(arguments)
-        data = scw_api.list_discount_lines(
-            invoice_id.strip(), offset=offset, limit=limit
-        )
-        return wrap_result(
-            data["items"],
-            limit,
-            warnings=_partial_warning(data),
-            meta={"invoice_id": invoice_id.strip(), "limit": limit, "offset": offset},
+            meta={"invoice_id": invoice_id, "limit": limit, "offset": offset},
             offset=offset,
             total=data["total_count"],
         )
@@ -326,6 +306,13 @@ def _validated_billing_period(arguments: dict) -> str | None:
     if parsed > datetime.now(timezone.utc).replace(day=1, tzinfo=None):
         raise ValueError("billing_period must not be in the future")
     return value
+
+
+def _validated_invoice_id(arguments: dict) -> str:
+    invoice_id = arguments.get("invoice_id")
+    if not isinstance(invoice_id, str) or not invoice_id.strip():
+        raise ValueError("invoice_id must be a non-empty string")
+    return invoice_id.strip()
 
 
 def _validated_paging(arguments: dict) -> tuple[int, int]:
