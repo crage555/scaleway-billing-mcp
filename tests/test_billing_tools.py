@@ -1498,3 +1498,38 @@ def test_list_invoice_lines_invalid_args():
         call_tool("list_invoice_lines", {"invoice_id": ""}, None)
     with pytest.raises(ValueError, match="limit"):
         call_tool("list_invoice_lines", {"invoice_id": INVOICE["id"], "limit": 0}, None)
+
+
+# ---- list_charges: RFC 3339 normalization of window params (issue #84) ----
+
+
+def _mock_charges_api(monkeypatch):
+    import io
+
+    captured = {}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        captured["url"] = url
+        return io.BytesIO(json.dumps({"charges": [], "total_count": 0}).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    return captured
+
+
+def test_list_charges_date_only_becomes_rfc3339_midnight_utc(monkeypatch):
+    captured = _mock_charges_api(monkeypatch)
+    scw_api.list_charges(start_date_after="2026-12-01", end_date_before="2026-12-26")
+    assert "startDateAfter=2026-12-01T00%3A00%3A00Z" in captured["url"]
+    assert "endDateBefore=2026-12-26T00%3A00%3A00Z" in captured["url"]
+
+
+def test_list_charges_offset_input_normalized_to_utc_z(monkeypatch):
+    captured = _mock_charges_api(monkeypatch)
+    scw_api.list_charges(start_date_after="2026-12-01T02:00:00+01:00")
+    assert "startDateAfter=2026-12-01T01%3A00%3A00Z" in captured["url"]
+
+
+def test_list_charges_rfc3339_z_input_unchanged(monkeypatch):
+    captured = _mock_charges_api(monkeypatch)
+    scw_api.list_charges(start_date_after="2026-12-01T12:30:00Z")
+    assert "startDateAfter=2026-12-01T12%3A30%3A00Z" in captured["url"]
