@@ -46,7 +46,7 @@ def _creds(monkeypatch):
 def test_list_invoices_envelope(monkeypatch):
     calls = []
 
-    def fake_list(started_after=None, started_before=None):
+    def fake_list(started_after=None, started_before=None, invoice_type=None):
         calls.append((started_after, started_before))
         return {"invoices": [INVOICE], "total_count": 1}
 
@@ -62,7 +62,7 @@ def test_list_invoices_envelope(monkeypatch):
 def test_list_invoices_filters_and_paging(monkeypatch):
     captured = {}
 
-    def fake_list(started_after=None, started_before=None):
+    def fake_list(started_after=None, started_before=None, invoice_type=None):
         captured.update(after=started_after, before=started_before)
         return {"invoices": [], "total_count": 0}
 
@@ -250,7 +250,7 @@ def test_handler_offset_window_applied_once(monkeypatch):
         _invoice_on("2026-12-01T00:00:00Z", 3),
     ]
 
-    def fake_list(started_after=None, started_before=None):
+    def fake_list(started_after=None, started_before=None, invoice_type=None):
         assert started_after is None and started_before is None
         return {"invoices": invoices, "total_count": 3}
 
@@ -482,7 +482,13 @@ def test_tool_schemas_cover_handler_params():
     """Schema-drift guard: every parameter the handler reads must be declared
     in the tool's inputSchema, and vice versa (imap-read #43 lesson)."""
     expected = {
-        "list_invoices": {"limit", "offset", "started_after", "started_before"},
+        "list_invoices": {
+            "invoice_type",
+            "limit",
+            "offset",
+            "started_after",
+            "started_before",
+        },
         "get_invoice": {"invoice_id"},
         "get_invoice_pdf": {"invoice_id"},
         "export_invoices": {
@@ -1533,3 +1539,51 @@ def test_list_charges_rfc3339_z_input_unchanged(monkeypatch):
     captured = _mock_charges_api(monkeypatch)
     scw_api.list_charges(start_date_after="2026-12-01T12:30:00Z")
     assert "startDateAfter=2026-12-01T12%3A30%3A00Z" in captured["url"]
+
+
+# ---- list_invoices: server-side invoice_type filter (issue #81 workaround) ----
+
+
+def test_list_invoices_invoice_type_in_url(monkeypatch):
+    import io
+
+    captured = {}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        captured["url"] = url
+        payload = {"invoices": [INVOICE], "total_count": 1}
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(call_tool("list_invoices", {"invoice_type": "credit_note"}, None))
+    assert "invoice_type=credit_note" in captured["url"]
+    assert out["results"] == [INVOICE]
+    assert out["filters"]["invoice_type"] == "credit_note"
+
+
+def test_list_invoices_invoice_type_invalid():
+    with pytest.raises(ValueError, match="periodic, purchase, credit_note"):
+        call_tool("list_invoices", {"invoice_type": "monthly"}, None)
+
+
+def test_list_invoices_invoice_type_untouched_default(monkeypatch):
+    import io
+
+    captured = {}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        captured["url"] = url
+        payload = {"invoices": [INVOICE], "total_count": 1}
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    json.loads(call_tool("list_invoices", {}, None))
+    assert "invoice_type" not in captured["url"]
+
+
+def test_export_credit_note_400_message_mentions_workaround(monkeypatch):
+    _mock_export_400(monkeypatch)
+    with pytest.raises(
+        scw_api.BillingApiError, match="list_invoices with invoice_type=credit_note"
+    ):
+        call_tool("export_invoices", {"invoice_type": "credit_note"}, None)

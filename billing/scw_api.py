@@ -233,6 +233,7 @@ def _list_all(
 def list_invoices(
     started_after: str | None = None,
     started_before: str | None = None,
+    invoice_type: str | None = None,
 ) -> dict:
     """List invoices; returns {'invoices': [...], 'total_count': int, 'partial': bool}.
 
@@ -244,11 +245,25 @@ def list_invoices(
     limit/offset window is applied exactly once, by wrap_result in the
     handler.
 
+    invoice_type (periodic/purchase/credit_note) is the exception: the API
+    DOES support it server-side on this endpoint (official Scaleway
+    workaround for the credit_note export 400, issue #81 - support
+    confirmed 2026-12-27). Validated client-side with a readable
+    ValueError, then passed through as a query param.
+
     Queries are unscoped: the IAM key (BillingReadOnly) already restricts
     access to its own organization. Organization/project scoping was removed
     for now to keep the happy path minimal.
     """
-    data = _list_all("/invoices", {}, "invoices")
+    if invoice_type is not None and invoice_type not in EXPORT_INVOICE_TYPES:
+        raise ValueError(
+            f"invoice_type must be one of {', '.join(EXPORT_INVOICE_TYPES)}, "
+            f"got {invoice_type!r}"
+        )
+    params: dict = {}
+    if invoice_type is not None:
+        params["invoice_type"] = invoice_type
+    data = _list_all("/invoices", params, "invoices")
     collected = data["items"]
 
     after = _parse_date(started_after, "started_after") if started_after else None
@@ -396,7 +411,10 @@ def export_invoices(
                 "invoice_type=credit_note on the export endpoint (HTTP 400, "
                 "an API-side validation issue; the value is documented in the "
                 "official SDK enum). Drop the invoice_type filter or use "
-                "periodic/purchase."
+                "periodic/purchase. For credit notes specifically, use "
+                "list_invoices with invoice_type=credit_note instead - "
+                "the list endpoint supports the filter (official Scaleway "
+                "workaround, issue #81)."
             ) from None
         raise
     content = data.get("content")
