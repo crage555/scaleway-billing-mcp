@@ -1,7 +1,9 @@
 """Scaleway Billing MCP server — entrypoint for the Serverless Function.
 
-Wires the read-only billing tools (list_invoices, get_invoice,
-list_consumption, list_discounts, list_taxes) into the hardened scw_mcp
+Wires the 13 read-only billing tools (list_invoices, get_invoice,
+get_invoice_pdf, export_invoices, list_invoice_lines, list_discount_lines,
+list_consumption, list_discounts, list_taxes, list_charges, list_budgets,
+list_budget_alerts, list_catalog_prices) into the hardened scw_mcp
 gateway (JSON-RPC over HTTP POST, Bearer auth, rate limits).
 """
 
@@ -279,11 +281,17 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
 
 
 def _partial_warning(data: dict) -> list | None:
-    """Envelope warning when the fetch budget or item cap cut the scan short."""
+    """Envelope warning when the fetch budget or item cap cut the scan short.
+
+    The limits come from the scw_api guards (single source of truth) so the
+    message cannot drift from the enforced values.
+    """
     if data.get("partial"):
         return [
-            "partial result: item cap (1000) or fetch budget (40s) reached - "
-            "the response may be incomplete; narrow the window or page further"
+            "partial result: item cap "
+            f"({scw_api.MAX_TOTAL_ITEMS}) or fetch budget "
+            f"({scw_api.FETCH_BUDGET_S:g}s) reached - the response may be "
+            "incomplete; narrow the window or page further"
         ]
     return None
 
