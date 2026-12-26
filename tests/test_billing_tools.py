@@ -612,13 +612,31 @@ def test_invoices_partial_flag_forwarded(monkeypatch):
     assert out["warnings"] and "partial result" in out["warnings"][0]
 
 
+def _clear_readiness_cache():
+    from scw_mcp.cache import _readiness_cache
+
+    _readiness_cache.clear()
+
+
+def _mock_probe_ok(monkeypatch):
+    import io
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        return io.BytesIO(json.dumps({"discounts": [], "total_count": 0}).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+
+
 def test_readiness_reports_missing_secrets(monkeypatch):
     from billing.handler import _readiness
 
+    _clear_readiness_cache()
+    _mock_probe_ok(monkeypatch)
     out = _readiness()
     assert out == {"ready": True}
 
     monkeypatch.delenv("BILLING_SECRET_KEY")
+    _clear_readiness_cache()
     out = _readiness()
     assert out["ready"] is False
     assert out["missing_secrets"] == ["BILLING_SECRET_KEY"]
@@ -1587,3 +1605,95 @@ def test_export_credit_note_400_message_mentions_workaround(monkeypatch):
         scw_api.BillingApiError, match="list_invoices with invoice_type=credit_note"
     ):
         call_tool("export_invoices", {"invoice_type": "credit_note"}, None)
+
+
+# ---- deepened readiness: probe, error_kind, cache (issue #74) ----
+
+
+def test_readiness_probe_auth_error(monkeypatch):
+    import io
+
+    from billing.handler import _readiness
+
+    _clear_readiness_cache()
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.HTTPError(
+            url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "denied"}')
+        )
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = _readiness()
+    assert out["ready"] is False
+    assert out["error_kind"] == "auth_error"
+
+
+def test_readiness_probe_backend_unavailable(monkeypatch):
+    from billing.handler import _readiness
+
+    _clear_readiness_cache()
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = _readiness()
+    assert out["ready"] is False
+    assert out["error_kind"] == "backend_unavailable"
+
+
+def test_readiness_probe_api_error(monkeypatch):
+    import io
+
+    from billing.handler import _readiness
+
+    _clear_readiness_cache()
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.HTTPError(
+            url, 422, "Unprocessable", {}, io.BytesIO(b'{"message": "weird"}')
+        )
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = _readiness()
+    assert out["ready"] is False
+    assert out["error_kind"] == "api_error"
+
+
+def test_readiness_cache_one_probe_per_ttl(monkeypatch):
+    from billing.handler import _readiness
+
+    _clear_readiness_cache()
+    calls = []
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        calls.append(url)
+        return io.BytesIO(json.dumps({"discounts": [], "total_count": 0}).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    first = _readiness()
+    second = _readiness()
+    third = _readiness()
+    assert first == second == third == {"ready": True}
+    assert len(calls) == 1
+    assert "/discounts" in calls[0]
+
+
+def test_readiness_missing_secret_makes_no_api_call(monkeypatch):
+    from billing.handler import _readiness
+
+    _clear_readiness_cache()
+    calls = []
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        calls.append(url)
+        raise AssertionError("probe must not run when a secret is missing")
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    monkeypatch.delenv("BILLING_SECRET_KEY")
+    out = _readiness()
+    assert out["ready"] is False
+    assert out["missing_secrets"] == ["BILLING_SECRET_KEY"]
+    assert calls == []
