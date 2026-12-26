@@ -21,7 +21,7 @@ from scw_mcp.validate import wrap_result
 from billing import scw_api
 from billing.tools import TOOLS
 
-VERSION = "0.1.0"
+VERSION = "1.2.0"
 SERVER_NAME = "scaleway-billing-mcp"
 
 logging.basicConfig(level=logging.INFO)
