@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 from scw_mcp import make_handle
 from scw_mcp.auth import load_token
+from scw_mcp.cache import cached_readiness
 from scw_mcp.validate import wrap_result
 
 from billing import scw_api
@@ -23,6 +24,7 @@ from billing.tools import TOOLS
 
 VERSION = "1.2.0"
 SERVER_NAME = "scaleway-billing-mcp"
+READINESS_TTL_S_DEFAULT = 120
 
 logging.basicConfig(level=logging.INFO)
 
@@ -388,11 +390,31 @@ def _is_plausible_date(value: str) -> bool:
 
 
 def _readiness() -> dict:
-    """Presence check of the namespace secrets (values never leave the env).
+    """Deepened /health readiness (issue #74): env-presence first, then a
+    cached authenticated probe.
 
-    /health reports ready:false + HTTP 503 (status "degraded") when a
-    required secret is missing, so post-deploy smoke checks catch
-    misconfiguration before the first real tool call does.
+    Two tiers, deliberately different in cost and freshness:
+
+    1. Env presence (uncached, zero I/O, always current): a missing secret
+       is misconfiguration - /health reports ready:false + HTTP 503 with
+       missing_secrets so post-deploy smoke checks catch it before the
+       first real tool call does.
+    2. Credential + backend probe (cached): with secrets present, one cheap
+       authenticated call (discounts, page_size=1) proves the key is valid
+       and the Billing API is reachable - a revoked key no longer waits
+       for the first tool call to surface. cached_readiness bounds the
+       amplification (/health is public, pre-auth rate-limited): at most
+       one real probe per TTL window per warm instance, TTL via
+       BILLING_READINESS_TTL_S (seconds, default 120).
+
+    Degraded states distinguish cause: missing_secrets (misconfiguration,
+    fix the namespace) vs. error_kind (auth_error: revoked/invalid key;
+    backend_unavailable: Scaleway 5xx/unreachable; api_error: unexpected
+    upstream answer).
+
+    Cold-start trade-off (documented, issue #74): the first /health on a
+    cold instance (minScale: 0) costs one bounded API round-trip; within
+    the TTL every answer comes from the cache in milliseconds.
     """
     missing = [
         name
@@ -403,9 +425,34 @@ def _readiness() -> dict:
         )
         if not os.environ.get(name)
     ]
-    ready = not missing
-    extra = {"missing_secrets": missing} if missing else {}
-    return {"ready": ready, **extra}
+    if missing:
+        return {"ready": False, "missing_secrets": missing}
+    return cached_readiness(
+        "billing",
+        _billing_probe,
+        ttl_s=_readiness_ttl_s(),
+    )
+
+
+def _readiness_ttl_s() -> int:
+    raw = os.environ.get("BILLING_READINESS_TTL_S", "")
+    try:
+        return max(1, int(raw)) if raw else READINESS_TTL_S_DEFAULT
+    except ValueError:
+        return READINESS_TTL_S_DEFAULT
+
+
+def _billing_probe() -> dict:
+    """One cheap authenticated call: proves key validity + API reachability."""
+    try:
+        scw_api._get_json("/discounts", {"page": 1, "page_size": 1})
+    except scw_api.SourceUnavailable:
+        return {"ready": False, "error_kind": "backend_unavailable"}
+    except scw_api.BillingApiError as exc:
+        if "HTTP 401" in str(exc) or "HTTP 403" in str(exc):
+            return {"ready": False, "error_kind": "auth_error"}
+        return {"ready": False, "error_kind": "api_error"}
+    return {"ready": True}
 
 
 def handle(event, context):

@@ -20,9 +20,15 @@ hardened MCP-over-HTTP gateway) and deployed via
 ```
 
 4. **Health check** (no token): `GET /health` → `200`
-   `{"status": "healthy", "ready": true, ...}`; a missing namespace secret
-   yields `503` with a `missing_secrets` list — misconfiguration is visible
-   immediately, not at the first tool call.
+   `{"status": "healthy", "ready": true, ...}`. Two tiers: a missing
+   namespace secret yields `503` with a `missing_secrets` list
+   (misconfiguration, uncached); with secrets present a cached authenticated
+   probe (discounts, page_size=1) proves key validity and Billing-API
+   reachability — `503` with `error_kind` (`auth_error`/`backend_unavailable`/
+   `api_error`) surfaces a revoked key or a Scaleway outage before the
+   first real tool call. Probe cadence: at most one real call per
+   `BILLING_READINESS_TTL_S` (default 120 s) per instance; the first
+   /health on a cold instance costs one bounded API round-trip.
 
 Typical questions this server answers:
 
