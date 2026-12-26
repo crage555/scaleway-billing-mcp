@@ -111,6 +111,70 @@ TOOLS = [
         },
     },
     {
+        "name": "list_invoice_lines",
+        "description": (
+            "All line items of a given invoice (per-product/per-resource "
+            "breakdown for chargeback and reconciliation). The invoice "
+            "header (get_invoice) does not embed lines - this is the "
+            "dedicated source. Paging via limit / offset; standard list "
+            "envelope {total, truncated, results}."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "invoice_id": {
+                    "type": "string",
+                    "description": "Invoice UUID (from list_invoices).",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Max line rows to return (default 20, max 100).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of rows to skip (default 0).",
+                },
+            },
+            "required": ["invoice_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "list_discount_lines",
+        "description": (
+            "Discount lines of a given invoice - where credits were "
+            "applied on that specific invoice (unlike list_discounts, "
+            "which lists current voucher/free-tier balances across the "
+            "organization). Paging via limit / offset; standard list "
+            "envelope {total, truncated, results}."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "invoice_id": {
+                    "type": "string",
+                    "description": "Invoice UUID (from list_invoices).",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Max discount rows to return (default 20, max 100).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of rows to skip (default 0).",
+                },
+            },
+            "required": ["invoice_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "list_consumption",
         "description": (
             "Day-current Scaleway consumption per product for a billing "

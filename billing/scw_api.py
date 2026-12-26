@@ -435,6 +435,36 @@ def export_invoices(
     }
 
 
+def list_invoice_lines(invoice_id: str, offset: int = 0, limit: int = 20) -> dict:
+    """List all lines of a given invoice (issue #79).
+
+    SDK-verified: GET /billing/v2beta1/invoices/{id}/lines - the GetInvoice
+    response does NOT embed line items (the Invoice model has no lines
+    field), so the dedicated sub-resource is the only source for the
+    per-product/per-resource breakdown of an invoice. Standard paginated
+    list response (invoice_lines + total_count), fetched via _list_all
+    with the usual fetch budget and item cap.
+    """
+    iid = urllib.parse.quote(invoice_id, safe="")
+    return _list_all(
+        f"/invoices/{iid}/lines", {}, "invoice_lines", needed=offset + limit
+    )
+
+
+def list_discount_lines(invoice_id: str, offset: int = 0, limit: int = 20) -> dict:
+    """List the discount lines of a given invoice (issue #79).
+
+    SDK-verified: GET /billing/v2beta1/invoices/{id}/discount-lines - shows
+    where credits were applied on that specific invoice (as opposed to
+    list_discounts, which lists the current voucher/free-tier balances
+    across the organization). Same _list_all envelope as the lines tool.
+    """
+    iid = urllib.parse.quote(invoice_id, safe="")
+    return _list_all(
+        f"/invoices/{iid}/discount-lines", {}, "discount_lines", needed=offset + limit
+    )
+
+
 def _organization_id() -> str:
     organization_id = env("BILLING_ORGANIZATION_ID")
     if not organization_id:

@@ -33,6 +33,8 @@ def test_handler_imports_standalone(tmp_path, monkeypatch):
         "get_invoice",
         "get_invoice_pdf",
         "export_invoices",
+        "list_invoice_lines",
+        "list_discount_lines",
         "list_consumption",
         "list_discounts",
         "list_taxes",
