@@ -36,7 +36,7 @@ Typical questions this server answers:
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `list_invoices` | `started_after` / `started_before` (YYYY-MM-DD or RFC 3339, inclusive, applied locally — the Billing API ignores these), `limit` 1–100 (default 20), `offset` | Invoices, newest first |
+| `list_invoices` | `started_after` / `started_before` (YYYY-MM-DD or RFC 3339, inclusive, applied locally — the Billing API ignores these), `invoice_type` (`periodic`/`purchase`/`credit_note`, applied server-side — the official path for credit notes, issue #81), `limit` 1–100 (default 20), `offset` | Invoices, newest first |
 | `get_invoice` | `invoice_id` (UUID from `list_invoices`) | One invoice incl. line-item details and download URL |
 | `get_invoice_pdf` | `invoice_id` (UUID) | Issued invoice as PDF, Base64 (`data_base64`, `size_bytes`, `mime_type`) for agent-side file delivery; voided invoices get a readable error; payload capped at 4 MiB (`BILLING_MAX_PDF_BYTES`) |
 | `export_invoices` | optional: `billing_period_start_after`/`_before` (YYYY-MM-DD), `invoice_type` (`periodic`/`purchase`/`credit_note`) | Invoices as standard CSV export, inline as text (`data_text`, `size_bytes`, `mime_type`) for agent-side file delivery; filters applied server-side; payload capped at 4 MiB (`BILLING_MAX_CSV_BYTES`). Note: the Scaleway API currently rejects `invoice_type=credit_note` with HTTP 400 (API-side issue #81) — mapped to a readable error |

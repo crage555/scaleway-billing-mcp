@@ -8,8 +8,9 @@ TOOLS = [
         "description": (
             "List Scaleway invoices, newest first. Optional filters: "
             "started_after / started_before (RFC 3339 or YYYY-MM-DD, "
-            "inclusive bounds on the invoice start date, applied locally), "
-            "paging via limit / offset."
+            "inclusive bounds on the invoice start date, applied locally) "
+            "and invoice_type (periodic/purchase/credit_note, applied "
+            "server-side), paging via limit / offset."
         ),
         "inputSchema": {
             "type": "object",
@@ -32,6 +33,16 @@ TOOLS = [
                 "started_before": {
                     "type": "string",
                     "description": "Only invoices starting on or before this date (YYYY-MM-DD or RFC 3339).",
+                },
+                "invoice_type": {
+                    "type": "string",
+                    "enum": ["periodic", "purchase", "credit_note"],
+                    "description": (
+                        "Filter by invoice type - applied server-side by "
+                        "the API. The official path for credit notes (the "
+                        "CSV export endpoint rejects "
+                        "invoice_type=credit_note, issue #81)."
+                    ),
                 },
             },
             "additionalProperties": False,

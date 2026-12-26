@@ -33,15 +33,23 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
         limit, offset = _validated_paging(arguments)
         started_after = _validated_date(arguments, "started_after")
         started_before = _validated_date(arguments, "started_before")
+        invoice_type = arguments.get("invoice_type")
+        if invoice_type is not None and (
+            not isinstance(invoice_type, str) or not invoice_type.strip()
+        ):
+            raise ValueError("invoice_type must be a non-empty string when given")
         data = scw_api.list_invoices(
             started_after=started_after,
             started_before=started_before,
+            invoice_type=(invoice_type.strip() if invoice_type else None),
         )
         filters = {"limit": limit, "offset": offset}
         if started_after:
             filters["started_after"] = started_after
         if started_before:
             filters["started_before"] = started_before
+        if invoice_type:
+            filters["invoice_type"] = invoice_type.strip()
         # scw_api returns the FULL (date-filtered) list; the limit/offset
         # window is applied exactly once here, by wrap_result.
         return wrap_result(
