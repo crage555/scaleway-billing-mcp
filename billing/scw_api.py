@@ -765,9 +765,15 @@ def list_charges(
     if after is not None and before is not None and after > before:
         raise BillingApiError("start_date_after must be <= end_date_before")
     if after is not None:
-        params["startDateAfter"] = start_date_after
+        # Issue #84: send the PARSED value as RFC 3339 UTC, not the raw
+        # input string - the FinOps API rejects date-only values with a
+        # confusing HTTP 400 (its parser requires the full timestamp).
+        # _parse_timestamp already normalizes offset inputs to UTC, so
+        # strftime yields the correct instant; date-only input becomes
+        # the documented midnight-UTC.
+        params["startDateAfter"] = after.strftime("%Y-%m-%dT%H:%M:%SZ")
     if before is not None:
-        params["endDateBefore"] = end_date_before
+        params["endDateBefore"] = before.strftime("%Y-%m-%dT%H:%M:%SZ")
     if resource_ids:
         params["resourceIds"] = ",".join(resource_ids)
     if skus:
