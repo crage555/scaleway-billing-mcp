@@ -281,9 +281,11 @@ def _partial_warning(data: dict) -> list | None:
     if data.get("partial"):
         return [
             "partial result: item cap "
-            f"({scw_api.MAX_TOTAL_ITEMS}) or fetch budget "
-            f"({scw_api.FETCH_BUDGET_S:g}s) reached - the response may be "
-            "incomplete; narrow the window or page further"
+            f"({scw_api.MAX_TOTAL_ITEMS}), fetch budget "
+            f"({scw_api.FETCH_BUDGET_S:g}s) or walk-time guard "
+            "(starting another page could risk the function timeout) "
+            "reached - the response may be incomplete; narrow the window "
+            "or page further"
         ]
     return None
 

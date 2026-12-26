@@ -1767,3 +1767,65 @@ def test_list_invoices_invoice_type_early_stops_too(monkeypatch):
     monkeypatch.setattr(scw_http, "http_open", fake_open)
     json.loads(call_tool("list_invoices", {"invoice_type": "periodic"}, None))
     assert len(calls) == 1
+
+
+# ---- walk-time guard: no page start that could risk the 60s timeout ----
+
+
+def test_list_all_walk_time_guard_stops_walk(monkeypatch):
+    """Pathological backend latency: after two slow pages (15s and 30s
+    elapsed) the walk must STOP instead of starting a page whose worst
+    case (PAGE_WORST_S, two retry attempts + backoff) could run past the
+    platform's 60s function timeout - the budget alone (30s < 40s) would
+    have allowed page 3, whose worst case would end at ~61s."""
+    import io
+
+    calls = []
+    clock = iter([0.0, 15.0, 30.0])
+
+    def fake_monotonic():
+        return next(clock)
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        calls.append(url)
+        page = [{"id": f"row-{i}"} for i in range(100)]
+        return io.BytesIO(json.dumps({"discounts": page, "total_count": 500}).encode())
+
+    monkeypatch.setattr(scw_api.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+
+    out = scw_api._list_all("/discounts", {}, "discounts")
+
+    assert len(calls) == 2
+    assert out["partial"] is True
+    assert out["total_count"] == 500
+    assert len(out["items"]) == 200
+
+
+def test_list_all_walk_time_guard_allows_safe_pace(monkeypatch):
+    """Normal pace: elapsed 5s per page - page 2 start at 5s elapsed has a
+    worst case of 5s + PAGE_WORST_S (~36s), safely below the hard limit;
+    the walk must continue to the natural end (short page), no partial."""
+    import io
+
+    calls = []
+    clock = iter([0.0, 5.0, 10.0, 15.0])
+
+    def fake_monotonic():
+        return next(clock)
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        calls.append(url)
+        page = [{"id": f"row-{i}"} for i in range(100)]
+        if len(calls) == 3:
+            page = [{"id": "last"}]
+        return io.BytesIO(json.dumps({"discounts": page, "total_count": 201}).encode())
+
+    monkeypatch.setattr(scw_api.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+
+    out = scw_api._list_all("/discounts", {}, "discounts")
+
+    assert len(calls) == 3
+    assert out["partial"] is False
+    assert len(out["items"]) == 201
