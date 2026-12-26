@@ -151,7 +151,8 @@ Smoke checks against the deployed function (no token needed):
 ```bash
 B=https://<ns>-<function>.functions.fnc.fr-par.scw.cloud
 curl -s $B/health                                   # 200 {"status": "healthy", ...}
-curl -s $B/.well-known/oauth-protected-resource    # 200, resource + bearer_methods
+curl -s $B/server-card                               # 200 — SEP-2127 server card (the discovery surface)
+curl -s $B/.well-known/oauth-protected-resource    # 404 — no AS configured (scw_mcp v2.1+: nothing to discover, not a deploy failure)
 curl -s -X POST $B/ -d '{}'                        # 401 + WWW-Authenticate: Bearer
 curl -s -X POST $B/ -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \

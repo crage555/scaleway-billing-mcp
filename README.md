@@ -121,11 +121,16 @@ As a consumer you can rely on:
 ## Connecting a client (Vibe)
 
 - Endpoint and Bearer auth as above.
-- The gateway serves RFC 9728/8414 discovery documents
-  (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`);
-  they signal "static Bearer only". Vibe's automatic auth negotiation may
-  still fail on these — **enforce Bearer auth manually** in the connector
-  configuration (observed 2026-12-18).
+- Discovery (scw_mcp v2.1/v2.2 hardening line): the SEP-2127 **server
+  card** at `/server-card` (plus legacy well-known homes) is the only
+  public discovery surface — it identifies the server and its remotes so
+  platform authenticators classify the static Bearer correctly. The
+  OAuth endpoints (`/.well-known/oauth-protected-resource`,
+  `/.well-known/oauth-authorization-server` and any other
+  `.well-known/*`) answer **404**: with no authorization server
+  configured there is nothing to discover, and pseudo-documents used to
+  derail auth auto-detection. If a client still fails to settle on
+  Bearer, **enforce it manually** in the connector configuration.
 
 ## Deployment (operator)
 
@@ -156,7 +161,7 @@ preflight but fail at `update_function` with 403.
 Push to `main` triggers `.github/workflows/deploy.yml`
 (reusable workflow pinned by commit SHA — v1.6.4, secrets via the
 explicit three-secret contract, no `secrets: inherit` — `bundle:` merges the
-`scaleway-mcp-common` root at a SHA-pinned commit — currently the **v2.1
+`scaleway-mcp-common` root at a SHA-pinned commit — currently the **v2.2
 tag commit** (following release tags deliberately, not upstream `main`;
 v2.2: `BackendUnavailable` base class, source registry and
 `cached_readiness` in `scw_mcp.cache` — infra for blob-source consumers,
@@ -185,7 +190,7 @@ billing/
                unavailable_exceptions -> 503)
 ```
 
-- **Gateway**: `scw_mcp.make_handle` (v1.9) — JSON-RPC over HTTP POST,
+- **Gateway**: `scw_mcp.make_handle` (scw_mcp v2.2) — JSON-RPC over HTTP POST,
   timing-safe Bearer auth, pre-auth per-IP (X-Real-IP trust model) +
   per-token rate limits, 401/405/413/429/503 hygiene, public `GET /health`
   with readiness, RFC 9728/8414 discovery, audit log without plaintext args
