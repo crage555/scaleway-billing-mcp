@@ -46,7 +46,9 @@ def _creds(monkeypatch):
 def test_list_invoices_envelope(monkeypatch):
     calls = []
 
-    def fake_list(started_after=None, started_before=None, invoice_type=None):
+    def fake_list(
+        started_after=None, started_before=None, invoice_type=None, offset=0, limit=20
+    ):
         calls.append((started_after, started_before))
         return {"invoices": [INVOICE], "total_count": 1}
 
@@ -62,7 +64,9 @@ def test_list_invoices_envelope(monkeypatch):
 def test_list_invoices_filters_and_paging(monkeypatch):
     captured = {}
 
-    def fake_list(started_after=None, started_before=None, invoice_type=None):
+    def fake_list(
+        started_after=None, started_before=None, invoice_type=None, offset=0, limit=20
+    ):
         captured.update(after=started_after, before=started_before)
         return {"invoices": [], "total_count": 0}
 
@@ -154,7 +158,9 @@ def test_api_list_fetches_all_pages(monkeypatch):
         return FakeResp(pages[page])
 
     monkeypatch.setattr(scw_http, "http_open", fake_open)
-    out = scw_api.list_invoices()
+    # issue #87: the unfiltered default early-stops at offset+limit, so the
+    # window here must span all pages to exercise the page walk
+    out = scw_api.list_invoices(limit=150)
     assert len(out["invoices"]) == 150
     assert [inv["id"] for inv in out["invoices"][:100]] == [
         f"p1-{i}" for i in range(100)
@@ -250,7 +256,9 @@ def test_handler_offset_window_applied_once(monkeypatch):
         _invoice_on("2026-12-01T00:00:00Z", 3),
     ]
 
-    def fake_list(started_after=None, started_before=None, invoice_type=None):
+    def fake_list(
+        started_after=None, started_before=None, invoice_type=None, offset=0, limit=20
+    ):
         assert started_after is None and started_before is None
         return {"invoices": invoices, "total_count": 3}
 
@@ -1697,3 +1705,65 @@ def test_readiness_missing_secret_makes_no_api_call(monkeypatch):
     assert out["ready"] is False
     assert out["missing_secrets"] == ["BILLING_SECRET_KEY"]
     assert calls == []
+
+
+# ---- list_invoices: early stop for the unfiltered case (issue #87) ----
+
+
+def test_list_invoices_unfiltered_early_stops(monkeypatch):
+    import io
+
+    calls = []
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import urllib.parse as up
+
+        calls.append(up.parse_qs(up.urlparse(url).query).get("page", ["?"])[0])
+        page = 100 * [INVOICE]
+        return io.BytesIO(json.dumps({"invoices": page, "total_count": 250}).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(call_tool("list_invoices", {"limit": 20}, None))
+    assert len(calls) == 1
+    assert out["total"] == 250
+    assert out["truncated"] is True
+    assert len(out["results"]) == 20
+
+
+def test_list_invoices_date_filter_keeps_full_scan(monkeypatch):
+    import io
+
+    calls = []
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import urllib.parse as up
+
+        calls.append(up.parse_qs(up.urlparse(url).query).get("page", ["?"])[0])
+        page = 100 * [INVOICE]
+        if len(calls) == 2:
+            page = [INVOICE]
+        return io.BytesIO(json.dumps({"invoices": page, "total_count": 101}).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(
+        call_tool("list_invoices", {"started_after": "2026-01-01", "limit": 20}, None)
+    )
+    assert len(calls) == 2
+    assert out["total"] == 101
+    assert out["truncated"] is True
+    assert len(out["results"]) == 20
+
+
+def test_list_invoices_invoice_type_early_stops_too(monkeypatch):
+    import io
+
+    calls = []
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        calls.append(url)
+        page = 100 * [INVOICE]
+        return io.BytesIO(json.dumps({"invoices": page, "total_count": 250}).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    json.loads(call_tool("list_invoices", {"invoice_type": "periodic"}, None))
+    assert len(calls) == 1
