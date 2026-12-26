@@ -1383,3 +1383,37 @@ def test_export_invoices_empty_content(monkeypatch):
     _mock_export_api(monkeypatch, body={"content": ""})
     with pytest.raises(scw_api.BillingApiError, match="no CSV content"):
         call_tool("export_invoices", {}, None)
+
+
+# ---- export_invoices: credit_note API-400 mapping (issue #81) ----
+
+CREDIT_NOTE_400_BODY = (
+    b'{"message": "invalid_arguments", "details": ['
+    b'{"argument_name": "invoice_type", "help_message": "must be true", '
+    b'"reason": "constraint"}]}'
+)
+
+
+def _mock_export_400(monkeypatch):
+    import io
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.HTTPError(
+            url, 400, "Bad Request", {}, io.BytesIO(CREDIT_NOTE_400_BODY)
+        )
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+
+
+def test_export_invoices_credit_note_400_readable(monkeypatch):
+    _mock_export_400(monkeypatch)
+    with pytest.raises(
+        scw_api.BillingApiError, match="rejects invoice_type=credit_note"
+    ):
+        call_tool("export_invoices", {"invoice_type": "credit_note"}, None)
+
+
+def test_export_invoices_other_400_keeps_generic_mapping(monkeypatch):
+    _mock_export_400(monkeypatch)
+    with pytest.raises(scw_api.BillingApiError, match="HTTP 400"):
+        call_tool("export_invoices", {"invoice_type": "periodic"}, None)
