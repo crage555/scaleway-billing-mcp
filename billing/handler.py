@@ -79,6 +79,38 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
             invoice_type=(invoice_type.strip() if invoice_type else None),
         )
         return json.dumps(csv, ensure_ascii=False, indent=2)
+    if name == "list_invoice_lines":
+        invoice_id = arguments.get("invoice_id")
+        if not isinstance(invoice_id, str) or not invoice_id.strip():
+            raise ValueError("invoice_id must be a non-empty string")
+        limit, offset = _validated_paging(arguments)
+        data = scw_api.list_invoice_lines(
+            invoice_id.strip(), offset=offset, limit=limit
+        )
+        return wrap_result(
+            data["items"],
+            limit,
+            warnings=_partial_warning(data),
+            meta={"invoice_id": invoice_id.strip(), "limit": limit, "offset": offset},
+            offset=offset,
+            total=data["total_count"],
+        )
+    if name == "list_discount_lines":
+        invoice_id = arguments.get("invoice_id")
+        if not isinstance(invoice_id, str) or not invoice_id.strip():
+            raise ValueError("invoice_id must be a non-empty string")
+        limit, offset = _validated_paging(arguments)
+        data = scw_api.list_discount_lines(
+            invoice_id.strip(), offset=offset, limit=limit
+        )
+        return wrap_result(
+            data["items"],
+            limit,
+            warnings=_partial_warning(data),
+            meta={"invoice_id": invoice_id.strip(), "limit": limit, "offset": offset},
+            offset=offset,
+            total=data["total_count"],
+        )
     if name == "list_consumption":
         limit, offset = _validated_paging(arguments)
         billing_period = _validated_billing_period(arguments)

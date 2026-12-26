@@ -490,6 +490,8 @@ def test_tool_schemas_cover_handler_params():
             "billing_period_start_before",
             "invoice_type",
         },
+        "list_invoice_lines": {"invoice_id", "limit", "offset"},
+        "list_discount_lines": {"invoice_id", "limit", "offset"},
         "list_consumption": {"billing_period", "limit", "offset"},
         "list_discounts": {"limit", "offset"},
         "list_taxes": {"billing_period", "limit", "offset"},
@@ -1417,3 +1419,82 @@ def test_export_invoices_other_400_keeps_generic_mapping(monkeypatch):
     _mock_export_400(monkeypatch)
     with pytest.raises(scw_api.BillingApiError, match="HTTP 400"):
         call_tool("export_invoices", {"invoice_type": "periodic"}, None)
+
+
+# ---- list_invoice_lines / list_discount_lines (issue #79) ----
+
+INVOICE_LINE = {
+    "id": "line-1",
+    "invoice_id": INVOICE["id"],
+    "product_name": "Instances",
+    "description": "GP1-XS",
+    "quantity": "1",
+    "unit_price": "0.0022",
+    "total_untaxed": "0.40",
+    "total_taxed": "0.48",
+}
+DISCOUNT_LINE = {
+    "id": "disc-line-1",
+    "invoice_id": INVOICE["id"],
+    "discount_id": "disc-1",
+    "description": "Free tier credit",
+    "value": "-0.50",
+}
+
+
+def _mock_paged_api(monkeypatch, list_key, items, captured=None):
+    import io
+
+    payload = {list_key: items, "total_count": len(items)}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        if captured is not None:
+            captured["url"] = url
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+
+
+def test_list_invoice_lines_envelope(monkeypatch):
+    captured = {}
+    _mock_paged_api(monkeypatch, "invoice_lines", [INVOICE_LINE], captured)
+    out = json.loads(
+        call_tool("list_invoice_lines", {"invoice_id": INVOICE["id"]}, None)
+    )
+    assert out["total"] == 1
+    assert out["truncated"] is False
+    assert out["results"] == [INVOICE_LINE]
+    assert out["filters"]["invoice_id"] == INVOICE["id"]
+    assert f"/invoices/{INVOICE['id']}/lines" in captured["url"]
+    assert "page=1" in captured["url"]
+
+
+def test_list_discount_lines_envelope(monkeypatch):
+    captured = {}
+    _mock_paged_api(monkeypatch, "discount_lines", [DISCOUNT_LINE], captured)
+    out = json.loads(
+        call_tool("list_discount_lines", {"invoice_id": INVOICE["id"]}, None)
+    )
+    assert out["total"] == 1
+    assert out["results"] == [DISCOUNT_LINE]
+    assert f"/invoices/{INVOICE['id']}/discount-lines" in captured["url"]
+
+
+def test_list_invoice_lines_unknown_uuid(monkeypatch):
+    import io
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.HTTPError(
+            url, 404, "Not Found", {}, io.BytesIO(b'{"message": "not found"}')
+        )
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    with pytest.raises(scw_api.BillingApiError, match="HTTP 404"):
+        call_tool("list_invoice_lines", {"invoice_id": "no-such-uuid"}, None)
+
+
+def test_list_invoice_lines_invalid_args():
+    with pytest.raises(ValueError, match="invoice_id"):
+        call_tool("list_invoice_lines", {"invoice_id": ""}, None)
+    with pytest.raises(ValueError, match="limit"):
+        call_tool("list_invoice_lines", {"invoice_id": INVOICE["id"], "limit": 0}, None)
