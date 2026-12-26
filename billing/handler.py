@@ -44,6 +44,8 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
             started_after=started_after,
             started_before=started_before,
             invoice_type=(invoice_type.strip() if invoice_type else None),
+            offset=offset,
+            limit=limit,
         )
         filters = {"limit": limit, "offset": offset}
         if started_after:

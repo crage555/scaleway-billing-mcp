@@ -10,7 +10,9 @@ TOOLS = [
             "started_after / started_before (RFC 3339 or YYYY-MM-DD, "
             "inclusive bounds on the invoice start date, applied locally) "
             "and invoice_type (periodic/purchase/credit_note, applied "
-            "server-side), paging via limit / offset."
+            "server-side), paging via limit / offset. Without date filters "
+            "the fetch stops at the paging window and total is the API's "
+            "overall count; with date filters total is the filtered count."
         ),
         "inputSchema": {
             "type": "object",

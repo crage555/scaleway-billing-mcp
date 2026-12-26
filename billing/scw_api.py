@@ -234,22 +234,28 @@ def list_invoices(
     started_after: str | None = None,
     started_before: str | None = None,
     invoice_type: str | None = None,
+    offset: int = 0,
+    limit: int = 20,
 ) -> dict:
     """List invoices; returns {'invoices': [...], 'total_count': int, 'partial': bool}.
 
-    The Scaleway Billing API ignores started_after/started_before, so the
-    date filters are applied LOCALLY on each invoice's start_date
-    (inclusive bounds). Local filtering needs the full scan (needed=None);
-    the fetch budget and item cap bound it. total_count is the number of
-    FILTERED invoices (only fully meaningful on a non-partial fetch); the
-    limit/offset window is applied exactly once, by wrap_result in the
-    handler.
+    Issue #87: WITHOUT date filters the call early-stops at offset+limit
+    rows (like every other list tool) - the API's overall total_count is
+    reported and no page beyond the window is fetched. The date filters
+    are the exception: the Scaleway Billing API ignores
+    started_after/started_before, so they are applied LOCALLY on each
+    invoice's start_date (inclusive bounds) - local filtering still needs
+    the full scan (needed=None; fetch budget and item cap bound it) and
+    total_count is the number of FILTERED invoices (only fully meaningful
+    on a non-partial fetch). The limit/offset window is applied exactly
+    once, by wrap_result in the handler.
 
-    invoice_type (periodic/purchase/credit_note) is the exception: the API
-    DOES support it server-side on this endpoint (official Scaleway
-    workaround for the credit_note export 400, issue #81 - support
-    confirmed 2026-12-27). Validated client-side with a readable
-    ValueError, then passed through as a query param.
+    invoice_type (periodic/purchase/credit_note) is applied SERVER-SIDE
+    by the API on this endpoint (official Scaleway workaround for the
+    credit_note export 400, issue #81 - support confirmed 2026-12-27);
+    it does not require a local scan, so early stop applies with it.
+    Validated client-side with a readable ValueError, then passed
+    through as a query param.
 
     Queries are unscoped: the IAM key (BillingReadOnly) already restricts
     access to its own organization. Organization/project scoping was removed
@@ -263,9 +269,22 @@ def list_invoices(
     params: dict = {}
     if invoice_type is not None:
         params["invoice_type"] = invoice_type
-    data = _list_all("/invoices", params, "invoices")
-    collected = data["items"]
+    local_filter = bool(started_after or started_before)
+    data = _list_all(
+        "/invoices",
+        params,
+        "invoices",
+        needed=None if local_filter else offset + limit,
+    )
 
+    if not local_filter:
+        return {
+            "invoices": data["items"],
+            "total_count": data["total_count"],
+            "partial": data["partial"],
+        }
+
+    collected = data["items"]
     after = _parse_date(started_after, "started_after") if started_after else None
     before = _parse_date(started_before, "started_before") if started_before else None
 
