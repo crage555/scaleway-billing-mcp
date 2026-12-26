@@ -60,6 +60,18 @@ MAX_PAGE_SIZE = 100
 # 256 MB; a page loop must never exceed either
 FETCH_BUDGET_S = 40.0
 MAX_TOTAL_ITEMS = 1000
+# Walk-time guard (tail-risk fix): a page fetch in flight cannot be
+# interrupted mid-walk. Worst case for ONE page is get_with_retry's two
+# attempts (each bounded by TIMEOUT_S) plus the jittered backoff - about
+# 2*15s + 1s. The old budget check ran only BETWEEN pages, so a walk
+# could still START a page at ~40s elapsed and get killed by the 60s
+# platform timeout mid-request (opaque client-side failure instead of a
+# readable partial result). New pages are only started while their
+# worst-case duration still fits below the hard limit - in practice the
+# item cap fires long before, but under pathological backend latency
+# the walk now degrades to partial instead of dying at 60s.
+PAGE_WORST_S = 2 * TIMEOUT_S + 1.0
+FETCH_HARD_LIMIT_S = 55.0
 
 
 class BillingApiError(RuntimeError):
@@ -196,6 +208,11 @@ def _list_all(
       is marked partial and the handler adds an envelope warning.
     - MAX_TOTAL_ITEMS: hard cap on collected rows per call, same partial
       marking.
+    - walk-time guard: a new page is only STARTED while its worst-case
+      duration (two retry attempts + backoff, PAGE_WORST_S) still fits
+      below FETCH_HARD_LIMIT_S - a page in flight cannot be interrupted,
+      so this is what actually bounds the walk to the 60s platform
+      timeout (the between-pages budget check alone could not).
 
     Returns {'items': [...], 'total_count': int, 'partial': bool}.
     total_count is the API's overall total (from the first page that
@@ -238,7 +255,10 @@ def _list_all(
         if len(collected) >= MAX_TOTAL_ITEMS:
             partial = True
             break
-        if time.monotonic() - start > FETCH_BUDGET_S:
+        elapsed = time.monotonic() - start
+        # soft budget OR the start guard: never begin a page whose
+        # worst-case duration could run past the hard limit
+        if elapsed > FETCH_BUDGET_S or elapsed + PAGE_WORST_S > FETCH_HARD_LIMIT_S:
             partial = True
             break
         page += 1
