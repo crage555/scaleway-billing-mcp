@@ -167,12 +167,12 @@ preflight but fail at `update_function` with 403.
 Push to `main` triggers `.github/workflows/deploy.yml`
 (reusable workflow pinned by commit SHA — v1.6.4, secrets via the
 explicit three-secret contract, no `secrets: inherit` — `bundle:` merges the
-`scaleway-mcp-common` root at a SHA-pinned commit — currently the **v2.2
+`scaleway-mcp-common` root at a SHA-pinned commit — currently the **v2.2.1
 tag commit** (following release tags deliberately, not upstream `main`;
-v2.2: `BackendUnavailable` base class, source registry and
-`cached_readiness` in `scw_mcp.cache` — infra for blob-source consumers,
-unused here (no blob sources; the readiness probe is a pure env-presence
-check). The v2.1 discovery hardening line is unchanged beneath).
+v2.2.1: audit-log anti-forging (control characters escaped in all audit
+fields) and a rate-limit hot-path micro-optimization on top of the v2.2
+`BackendUnavailable`/source-registry/`cached_readiness` line; the v2.1
+discovery hardening line is unchanged beneath).
 `package.patterns` exclude this repo's metadata from the zip, so nothing
 collides. Setup steps, troubleshooting and 15 lessons learned:
 [docs/deploy-runbook.md](docs/deploy-runbook.md).
