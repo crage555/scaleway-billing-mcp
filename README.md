@@ -168,18 +168,16 @@ Push to `main` triggers `.github/workflows/deploy.yml`
 (reusable workflow pinned by commit SHA — v1.6.4, secrets via the
 explicit three-secret contract, no `secrets: inherit` — `bundle:` merges the
 `scaleway-mcp-common` root at a SHA-pinned commit — currently the
-**v2.3-rc2 tag commit** (a deliberate, evaluated exception to the
-release-tags-only pin policy; the final v2.3 tag will replace it
-verbatim). v2.3-rc2 over rc1: Host-header charset validation and a cap
-on `params.limit` (review round 3), a JSON-safe `/health` (non-JSON
-readiness values are stringified instead of risking a raw platform
-500), audit minors — on top of the rc1 line: `http.py` renamed to
-`http_client.py` (issue #82; the deprecation shim is not used here —
-imports and the test transport mocks point at `http_client` directly),
+**v2.3.0 tag commit** (release tags deliberately, not upstream `main`).
+The v2.3 line: `http.py` renamed to `http_client.py` (stdlib `http`
+collision, issue #82; the deprecation shim is not used here — imports
+and the test transport mocks point at `http_client` directly),
 `install_hardened_opener()` opt-in (not needed here: all outbound
 traffic already runs through the hardened `http_open`), scheme choke
-point plus robustness/consistency fixes over the v2.2.1 anti-forging
-line.
+point, Host-header charset validation, `params.limit` cap, a JSON-safe
+`/health` (non-JSON readiness values are stringified instead of
+risking a raw platform 500), anti-forging audit line and
+robustness/consistency fixes from review rounds 2+3.
 `package.patterns` exclude this repo's metadata from the zip, so nothing
 collides. Setup steps, troubleshooting and 15 lessons learned:
 [docs/deploy-runbook.md](docs/deploy-runbook.md).
