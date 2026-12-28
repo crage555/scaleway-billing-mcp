@@ -167,12 +167,17 @@ preflight but fail at `update_function` with 403.
 Push to `main` triggers `.github/workflows/deploy.yml`
 (reusable workflow pinned by commit SHA — v1.6.4, secrets via the
 explicit three-secret contract, no `secrets: inherit` — `bundle:` merges the
-`scaleway-mcp-common` root at a SHA-pinned commit — currently the **v2.2.1
-tag commit** (following release tags deliberately, not upstream `main`;
-v2.2.1: audit-log anti-forging (control characters escaped in all audit
-fields) and a rate-limit hot-path micro-optimization on top of the v2.2
-`BackendUnavailable`/source-registry/`cached_readiness` line; the v2.1
-discovery hardening line is unchanged beneath).
+`scaleway-mcp-common` root at a SHA-pinned commit — currently the
+**v2.3-rc1 tag commit** (a deliberate one-step exception to the
+release-tags-only pin policy, evaluated against the full suite; the
+final v2.3 tag will replace it verbatim). v2.3-rc1: `scw_mcp/http.py`
+renamed to `http_client.py` (stdlib `http` collision, issue #82; the
+deprecation shim is not used here — imports and the test transport
+mocks point at `http_client` directly), `install_hardened_opener()`
+explicit opt-in for raw-`urlopen()` consumers (not needed here: all
+outbound traffic already runs through the hardened `http_open`),
+scheme choke point plus robustness/consistency fixes on top of the
+v2.2.1 anti-forging line.
 `package.patterns` exclude this repo's metadata from the zip, so nothing
 collides. Setup steps, troubleshooting and 15 lessons learned:
 [docs/deploy-runbook.md](docs/deploy-runbook.md).

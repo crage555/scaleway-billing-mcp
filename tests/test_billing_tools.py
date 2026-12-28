@@ -8,7 +8,7 @@ import urllib.error
 import pytest
 
 from billing import scw_api
-from scw_mcp import http as scw_http
+from scw_mcp import http_client as scw_http
 from billing.handler import call_tool
 
 INVOICE = {
