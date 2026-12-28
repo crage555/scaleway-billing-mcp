@@ -1,6 +1,6 @@
 """Read-only client for the Scaleway Billing API (billing/v2beta1), stdlib only.
 
-All HTTP goes through scw_mcp.http (TLS 1.2+, certificate verification,
+All HTTP goes through scw_mcp.http_client (TLS 1.2+, certificate verification,
 same-origin redirect protection). The secret key is never logged.
 
 Environment variables on the Scaleway namespace must NOT use the reserved
@@ -18,7 +18,7 @@ import urllib.error
 import urllib.parse
 from datetime import date, datetime, timezone
 
-from scw_mcp.http import get_with_retry
+from scw_mcp.http_client import get_with_retry
 from scw_mcp.validate import env
 
 _log = logging.getLogger(__name__)
