@@ -168,7 +168,13 @@ Push to `main` triggers `.github/workflows/deploy.yml`
 (reusable workflow pinned by commit SHA — v1.6.4, secrets via the
 explicit three-secret contract, no `secrets: inherit` — `bundle:` merges the
 `scaleway-mcp-common` root at a SHA-pinned commit — currently the
-**v2.3.0 tag commit** (release tags deliberately, not upstream `main`).
+**v2.4.0-rc1 tag commit** (a deliberate, evaluated exception to the
+release-tags-only pin policy; the final v2.4.0 tag will replace it
+verbatim). v2.4.0-rc1 over v2.3.0: the additive request core
+(`request()` with pluggable retry policies, `request_json()` over it —
+issue #97); unused here so far (our `_get_json` transport stays on
+`get_with_retry`), on top of the v2.3.0 line (release tags otherwise
+followed deliberately).
 The v2.3 line: `http.py` renamed to `http_client.py` (stdlib `http`
 collision, issue #82; the deprecation shim is not used here — imports
 and the test transport mocks point at `http_client` directly),

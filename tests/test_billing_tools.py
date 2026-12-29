@@ -1042,7 +1042,10 @@ def test_list_catalog_prices_no_auth_and_params(monkeypatch):
     assert "region=fr-par" in seen["url"]
     assert "product_types=object_storage" in seen["url"]
     assert "page_size=100" in seen["url"]
-    assert seen["headers"] is None  # public endpoint: no secret key header
+    # public endpoint: no secret key header. (v2.4.0-rc1: get_with_retry
+    # now passes the User-Agent explicitly to http_open instead of None -
+    # the wire request is identical, UA was added by http_open before.)
+    assert "X-Auth-Token" not in (seen["headers"] or {})
     assert out["total"] == 1
     assert out["results"] == [PRODUCT]
     assert out["filters"]["region"] == "fr-par"
