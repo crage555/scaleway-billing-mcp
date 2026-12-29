@@ -165,7 +165,7 @@ Repository secrets for the deploy workflow: `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`,
 preflight but fail at `update_function` with 403.
 
 Push to `main` triggers `.github/workflows/deploy.yml`
-(reusable workflow pinned by commit SHA — v1.6.4, secrets via the
+(reusable workflow pinned by commit SHA — v1.7.0-alpha1, secrets via the
 explicit three-secret contract, no `secrets: inherit` — `bundle:` merges the
 `scaleway-mcp-common` root at a SHA-pinned commit — currently the
 **v2.4.0-rc1 tag commit** (a deliberate, evaluated exception to the
@@ -232,7 +232,7 @@ version that gets deployed.
 Everything executed or shipped is pinned end to end — see
 [SECURITY.md](SECURITY.md):
 
-- deploy workflow by commit SHA (v1.6.4 resolved at bump time) with the
+- deploy workflow by commit SHA (v1.7.0-alpha1 resolved at bump time) with the
   explicit three-secret contract — no `secrets: inherit`; `scw_mcp` by
   commit SHA of the reviewed release tag (deploy bundle **and** CI fetch),
   actions by commit SHA, test tooling by sha256 (`--require-hashes`)
