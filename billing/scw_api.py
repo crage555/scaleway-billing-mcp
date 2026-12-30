@@ -811,15 +811,33 @@ def list_charges(
     if resource_ids:
         params["resourceIds"] = ",".join(resource_ids)
     if skus:
-        params["SKUs"] = ",".join(skus)
+        # FinOps API query param is lowercase ``skus`` and repeated per
+        # value (matching the official SDK); the uppercase ``SKUs`` key was
+        # ignored by the backend, silently returning every charge (issue #103).
+        params["skus"] = list(skus)
     if invoice_ids:
         params["invoiceIds"] = ",".join(invoice_ids)
     if clamp_to_time_range is not None:
         params["clampToTimeRange"] = "true" if clamp_to_time_range else "false"
 
-    return _list_all(
-        "/charges", params, "charges", needed=offset + limit, token_paging=True
+    data = _list_all(
+        "/charges",
+        params,
+        "charges",
+        needed=None if skus else offset + limit,
+        token_paging=True,
     )
+    if skus:
+        # Guarantee the filter contract even if an upstream deployment still
+        # ignores the query parameter: never return unmatched SKUs.
+        wanted = set(skus)
+        items = [
+            charge
+            for charge in data["items"]
+            if isinstance(charge, dict) and charge.get("sku") in wanted
+        ]
+        return {"items": items, "total_count": len(items), "partial": data["partial"]}
+    return data
 
 
 def list_taxes(
