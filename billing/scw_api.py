@@ -165,7 +165,7 @@ def _get_json(
             f"Scaleway Billing API returned HTTP {exc.code} for {path}",
             status_code=exc.code,
         ) from None
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except urllib.error.URLError, TimeoutError, OSError:
         raise SourceUnavailable(
             f"Scaleway Billing API unreachable for {path}"
         ) from None
