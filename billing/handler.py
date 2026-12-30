@@ -206,8 +206,6 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
             raise ValueError("budget_id must be a non-empty string")
         data = scw_api.list_budget_alerts(
             budget_id=budget_id.strip() if budget_id else None,
-            offset=offset,
-            limit=limit,
         )
         filters = {"limit": limit, "offset": offset}
         if budget_id:
