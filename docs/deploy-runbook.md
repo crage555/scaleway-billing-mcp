@@ -21,7 +21,9 @@ setting up a new consumer repo on the same stack.
 3. **GitHub repo secrets**: `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`,
    `SCW_DEFAULT_PROJECT_ID`. (GitHub secrets are unaffected by the
    namespace `SCW_` restriction — they only feed the deploy workflow.)
-4. **Deploy workflow** references `scaleway-functions-deploy@<tag>` and
+4. **Deploy workflow** references `scaleway-functions-deploy@<commit-SHA>`
+(the tag stays in the trailing comment for legibility — SHA pin, never a
+mutable tag ref) and
    bundles the `scaleway-mcp-common` *root* at a SHA-pinned commit (see
    lesson 2 for why NOT `:scw_mcp`).
 
@@ -49,6 +51,9 @@ so the very first `import http.server` (already at worker boot, via the
 runtime's werkzeug) raised `ModuleNotFoundError: No module named
 'http.client'; 'http' is not a package` — the deployed function was "ready" but
 crashed on every request ("Worker failed to boot", envoy 500).
+*(Review round 4: the manual shadow check against a stdlib-name list is
+obsolete — `deploy.py` now enforces it itself via `sys.stdlib_module_names`
+and fails fast with a clear message. Do not check twice.)*
 
 Correct pattern: bundle the **repo root** (`…@<sha>`, no subdir) so
 `scw_mcp/` stays a package, and exclude the consumer's own metadata from
@@ -68,7 +73,8 @@ SDK) while `Authorization: Bearer <same key>` was rejected with
 `X-Auth-Token` — a Bearer-based probe can produce misleading 401s. This also
 applies to consumer-side API clients: `billing/scw_api.py` authenticates
 against `api.scaleway.com` with `X-Auth-Token` (documented upstream in
-`scw_mcp.http` since scaleway-mcp-common@3375f82); `Bearer` is only correct
+`scw_mcp.http_client` — renamed from `http` in scaleway-mcp-common v2.3 —
+since scaleway-mcp-common@3375f82); `Bearer` is only correct
 for the *MCP endpoint* token (`MCP_TOKEN_BILLING`), which is our own gateway,
 not Scaleway.
 
@@ -139,12 +145,16 @@ from the API (true overall total), so `truncated` stays honest.
 
 ### 11. Connecting Vibe: OAuth discovery vs. static Bearer
 Vibe follows the RFC 9728 fallback (resource = own AS) and fetches the
-`.well-known` documents; the "static Bearer only" AS metadata (upstream
-issue #30, fixed in `scw_mcp` v1.6) resolves the transport error, but the
-client's automatic auth negotiation may still not settle on the static
-token. Fix on the client side: enforce Bearer authentication manually in
-the connector configuration. Verified live 2026-12-18 (connector lists all
-5 tools, `list_consumption` works end to end).
+`.well-known` documents. Historical: the "static Bearer only" AS metadata
+(upstream issue #30, `scw_mcp` v1.6) resolved the transport error — but
+that was **deliberately reverted** by issue #60: a static-token deploy
+serves NO protected-resource metadata at all (`/.well-known/...` answers
+404 — see the smoke check below, which describes the current behavior).
+Fix on the client side: enforce Bearer authentication manually in the
+connector configuration. Verified live 2026-12-18, re-verified after the
+tool growth (review round 4): the connector lists all **13 tools**, and
+the standalone test pins all 13 by name. `list_consumption` works end to
+end.
 
 Smoke checks against the deployed function (no token needed):
 
@@ -213,9 +223,12 @@ vendor `git clone` — that is the **GitHub Actions runner network**, not the
 repo (observed twice on 2026-12-18: clone exit 128, then checkout 503
 across all jobs in a run). Diagnose before touching anything: if the same
 clone works locally, retrigger once after ~60s (new empty commit, or
-"Re-run jobs" in the Actions UI). Do not chase phantom drift failures: the
-drift check prints `scw_mcp HEAD drifted: <sha>` with the actual SHA — an
-infrastructure failure prints git's connection error instead.
+"Re-run jobs" in the Actions UI). Note (review round 4): the drift check
+described here before lesson 13's policy change **no longer exists** —
+the vendor step fetches the pinned commit directly, so a vendor-step
+failure is either the runner network (git connection error) or a moved/
+unreachable SHA, never a "drifted HEAD". An infrastructure failure
+prints git's connection error.
 
 ### 15. Reusable-workflow tag bumps can ship broken dependency locks
 Bumping the deploy workflow tag is not just "read the changelog": **v1.6 of
@@ -250,3 +263,9 @@ Rule of thumb: after a public flip, audit **all** existing run logs (not
 just new ones) for identifiers your repo does not already publish — and
 treat failed-run output as public too: it is exactly what people paste
 when asking for help.
+
+*(Review round 4: lessons 15/16 cover the deploy-tooling history up to
+v1.6.3; the repo currently pins **v1.7.0-alpha1** (`980ab70`) — the
+alpha was adopted in PR #102 after the empirical allowlist/PyYAML/
+validation evaluation. The lessons stay as history; the current pin is
+always in `.github/workflows/deploy.yml`.)*

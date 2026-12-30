@@ -2,3 +2,27 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
+
+# Vendor artifacts (review round 4): the test workflow creates .test-vendor/
+# and copies scw_mcp/ into the repo root - a local run without the cleanup
+# step leaves both behind. scw_mcp/ is the dangerous one: it would collide
+# with the deploy bundle (vendor + bundle merge) on the next deploy.
+.test-vendor/
+scw_mcp/
+
+# Deploy artifacts (review round 4): a local functions-deploy run with
+# bundles creates these; deploy.py lists them as leak vectors in
+# ALWAYS_EXCLUDED for the same reason.
+.bundle-work/
+.deploy-tooling/
+
+# Secret files (review round 4): the deploy tooling excludes these from the
+# zip hard; git must not take them in the first place - the zip filter is
+# the weaker of the two shields.
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
