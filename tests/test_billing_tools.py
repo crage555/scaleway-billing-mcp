@@ -1891,6 +1891,69 @@ def test_list_invoices_invoice_type_untouched_default(monkeypatch):
     assert "invoice_type" not in captured["url"]
 
 
+def test_cap_descriptions_state_encoded_semantics():
+    """Review round 2: the schema descriptions drifted from the cap
+    semantics (batch 3 measures the base64 WIRE size) - the drift-guard
+    family now also pins description TEXT, which the schema guard cannot
+    see (it compares properties only)."""
+    import json as _json
+
+    from billing.tools import TOOLS
+
+    tools = {t["name"]: t for t in _json.loads(_json.dumps(TOOLS))}
+    for name in ("get_invoice_pdf", "export_invoices"):
+        text = _json.dumps(tools[name])
+        assert "base64" in text and "WIRE" in text, name
+        assert "4 MiB" in text, name
+
+
+def test_string_list_empty_rejected(monkeypatch):
+    """Review round 2: [] is a client mistake, not 'no filter' - silent
+    unfiltered results are the worst outcome."""
+    monkeypatch.setattr(
+        scw_api,
+        "list_charges",
+        lambda **kw: {"items": [], "total_count": 0, "partial": False},
+    )
+    with pytest.raises(ValueError, match="non-empty list"):
+        call_tool("list_charges", {"resource_ids": []}, None)
+
+
+def test_cap_misconfiguration_falls_back_to_default(monkeypatch):
+    """Review round 2: BILLING_MAX_CSV_BYTES=0 is a misconfiguration -
+    it must NOT poison every payload call; the default applies and a
+    warning goes to the log."""
+    _mock_export_api(monkeypatch)
+    monkeypatch.setenv("BILLING_MAX_CSV_BYTES", "0")
+    out = json.loads(call_tool("export_invoices", {}, None))
+    assert out["data_text"].startswith("invoice_id") or out["data_text"]
+
+
+def test_parse_timestamp_invalid_is_value_error():
+    """Review round 2: client-supplied input, ValueError like every
+    other input validation - not BillingApiError."""
+    with pytest.raises(ValueError, match="not a valid timestamp"):
+        scw_api._parse_timestamp("yesterday", "start_date_after")
+
+
+def test_get_invoice_pdf_cap_governs_encoded_length(monkeypatch):
+    """Review round 2: the PDF cap boundary must be tested on the
+    ENCODED wire length, mirroring the CSV boundary test - decoded-under
+    but encoded-over must be rejected."""
+    import base64 as b64
+
+    payload = b"%PDF-12345678901"  # 16 bytes: real PDF magic, under a 20 cap
+    content = b64.b64encode(payload).decode()  # 24 chars encoded: over the cap
+    _mock_pdf_api(
+        monkeypatch,
+        ISSUED_INVOICE,
+        download_body={"content": content, "content_type": "application/pdf"},
+    )
+    monkeypatch.setenv("BILLING_MAX_PDF_BYTES", "20")
+    with pytest.raises(scw_api.BillingApiError, match="base64-encoded"):
+        call_tool("get_invoice_pdf", {"invoice_id": INVOICE["id"]}, None)
+
+
 def test_version_single_source_of_truth():
     """External review: VERSION lives in the handler AND in pyproject.toml
     - two places that drift apart silently. The test reads pyproject from

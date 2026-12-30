@@ -351,7 +351,11 @@ def _validated_string_list(arguments: dict, key: str) -> list[str] | None:
     ):
         raise ValueError(f"{key} must be a list of non-empty strings")
     stripped = [item.strip() for item in value]
-    return stripped or None
+    if not stripped:
+        # [] is a client mistake, not "no filter" (review round 2):
+        # silent unfiltered results are the worst outcome for an LLM
+        raise ValueError(f"{key} must be a non-empty list when given")
+    return stripped
 
 
 def _validated_opt_string(arguments: dict, key: str) -> str | None:
@@ -409,9 +413,12 @@ def _readiness() -> dict:
     cold instance (minScale: 0) costs one bounded API round-trip; within
     the TTL every answer comes from the cache in milliseconds.
     """
-    # strip like env() does: a whitespace-only secret is NOT configured
-    # (it would fail _auth_headers anyway) - reporting it as missing is
-    # the helpful degraded state
+    # The strip mirrors env()'s trimming (review round 2): a
+    # whitespace-only secret is NOT configured (it would fail
+    # _auth_headers anyway) - reporting it as missing is the helpful
+    # degraded state. env() itself cannot be used here: it RAISES on
+    # unset variables, but this check must distinguish "missing" from
+    # "set and invalid"; keep the trimming in sync with env().
     missing = [
         name
         for name in (
@@ -460,6 +467,9 @@ def handle(event, context):
     # Built once per process (external review): one closure instead of
     # one per request, load_token runs once. Lazy, not at import - the
     # module import stays side-effect-light for fast cold starts.
+    # SCW_FUNCTION_NAME is read once at first build and FROZEN for the
+    # process lifetime (review round 2) - fine: the platform variable is
+    # constant per deployment.
     global _handler
     if _handler is None:
         _handler = make_handle(

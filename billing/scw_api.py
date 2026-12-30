@@ -11,7 +11,6 @@ SCW_SECRET_KEY.
 from __future__ import annotations
 
 import base64
-import binascii
 import json
 import logging
 import time
@@ -177,13 +176,17 @@ def _get_json(
 
 
 def _parse_date(value: str, label: str) -> date:
-    """Parse YYYY-MM-DD or RFC 3339 into a date (time part dropped)."""
-    for fmt in ("%Y-%m-%d", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S%z"):
-        try:
-            return datetime.strptime(value, fmt).date()
-        except ValueError:
-            continue
-    raise ValueError(f"{label} is not a valid date (YYYY-MM-DD or RFC 3339): {value!r}")
+    """Parse YYYY-MM-DD or RFC 3339 into a date (time part dropped).
+
+    Delegates to _parse_timestamp (review round 2): a single copy of
+    the accepted formats - the third former duplication is gone; the
+    UTC normalization comes for free."""
+    try:
+        return _parse_timestamp(value, label).date()
+    except ValueError:
+        raise ValueError(
+            f"{label} is not a valid date (YYYY-MM-DD or RFC 3339): {value!r}"
+        ) from None
 
 
 def _invoice_start_date(invoice: dict, invoice_id: str) -> date:
@@ -394,9 +397,10 @@ def _b64_content(data: dict, what: str, subject: str) -> tuple[str, bytes]:
         )
     try:
         decoded = base64.b64decode(content, validate=True)
-    except (binascii.Error, ValueError):
-        # binascii.Error is a ValueError subclass; catching the pair
-        # precisely (external review) keeps programming errors loud
+    except ValueError:
+        # b64decode raises binascii.Error, a ValueError SUBCLASS (review
+        # round 2) - listing it separately was redundant; plain ValueError
+        # covers both and keeps programming errors loud
         raise BillingApiError(
             f"Scaleway Billing API returned invalid Base64 for {subject}"
         ) from None
@@ -404,11 +408,26 @@ def _b64_content(data: dict, what: str, subject: str) -> tuple[str, bytes]:
 
 
 def _capped_max_bytes(env_name: str, default: int) -> int:
-    """Configurable payload cap with a safe fallback (single source)."""
+    """Configurable payload cap with a safe fallback (single source).
+
+    A configured value <= 0 is a MISCONFIGURATION (every fetch would be
+    rejected with a confusing cap message, review round 2) - it falls
+    back to the default with a warning instead of silently poisoning
+    every payload call."""
     try:
-        return int(env(env_name) or default)
+        value = int(env(env_name) or default)
     except ValueError:
         return default
+    if value <= 0:
+        _log.warning(
+            "%s=%d is <= 0 - ignoring the misconfiguration, "
+            "using the default (%d bytes)",
+            env_name,
+            value,
+            default,
+        )
+        return default
+    return value
 
 
 def get_invoice_pdf(invoice_id: str) -> dict:
@@ -611,7 +630,9 @@ def _parse_timestamp(value: str, label: str) -> datetime:
         if parsed.tzinfo is not None:
             parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
         return parsed
-    raise BillingApiError(
+    # ValueError, not BillingApiError (review round 2): client-supplied
+    # input, same class as every other input validation
+    raise ValueError(
         f"{label} is not a valid timestamp (YYYY-MM-DD or RFC 3339): {value!r}"
     )
 
@@ -747,6 +768,12 @@ def list_budget_alerts(budget_id: str | None = None) -> dict:
     exactly once, by wrap_result in the handler (the consumer-wide
     invariant - a former second slice here shifted the window twice
     and returned alerts[offset*2 : ...]).
+
+    Deliberately NO early exit (review round 2): _list_all's needed
+    counts BUDGET rows, not flattened alerts - wiring it through would
+    stop the scan after a page of alert-less budgets while later
+    budgets still hold the wanted rows. The full walk stays (budgets
+    are few; the fetch guards bound it).
     """
     data = _list_all(
         "/budgets",
