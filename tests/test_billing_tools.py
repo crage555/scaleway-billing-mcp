@@ -1048,17 +1048,39 @@ def test_list_budgets_envelope(monkeypatch):
 def test_list_budget_alerts_filter_forwarded(monkeypatch):
     captured = {}
 
-    def fake(budget_id=None, offset=0, limit=20):
-        captured.update(budget_id=budget_id, offset=offset, limit=limit)
+    def fake(budget_id=None):
+        captured.update(budget_id=budget_id)
         return {"items": [ALERT], "total_count": 1, "partial": False}
 
     monkeypatch.setattr(scw_api, "list_budget_alerts", fake)
     out = json.loads(
         call_tool("list_budget_alerts", {"budget_id": BUDGET["id"], "limit": 5}, None)
     )
-    assert captured == {"budget_id": BUDGET["id"], "offset": 0, "limit": 5}
+    assert captured == {"budget_id": BUDGET["id"]}
     assert out["filters"] == {"limit": 5, "offset": 0, "budget_id": BUDGET["id"]}
     assert out["results"] == [ALERT]
+
+
+def test_list_budget_alerts_offset_window_applied_once(monkeypatch):
+    """Regression (external review): list_budget_alerts used to slice the
+    flattened window in scw_api AND pass offset to wrap_result again -
+    alerts[offset:offset+limit][offset:offset+limit]. With offset=2 the
+    client got rows [4:6] instead of [2:4]. The invariant holds again:
+    the window is applied exactly once, by wrap_result."""
+    import io
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        alerts = [{"id": f"a-{i}", "threshold": i} for i in range(4)]
+        budgets = [
+            {"id": "b-1", "name": "one", "alerts": alerts[:2]},
+            {"id": "b-2", "name": "two", "alerts": alerts[2:]},
+        ]
+        return io.BytesIO(json.dumps({"budgets": budgets, "total_count": 2}).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(call_tool("list_budget_alerts", {"offset": 2, "limit": 2}, None))
+    assert out["total"] == 4
+    assert [r["id"] for r in out["results"]] == ["a-2", "a-3"]
 
 
 def test_list_budget_alerts_invalid_args():

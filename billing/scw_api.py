@@ -695,9 +695,7 @@ def list_budgets(offset: int = 0, limit: int = 20) -> dict:
     )
 
 
-def list_budget_alerts(
-    budget_id: str | None = None, offset: int = 0, limit: int = 20
-) -> dict:
+def list_budget_alerts(budget_id: str | None = None) -> dict:
     """List budget alerts, flattened client-side (issue #44).
 
     The billing/v2 API has NO list-endpoint for alerts - alerts are
@@ -707,6 +705,10 @@ def list_budget_alerts(
     budget_name for the join back to list_budgets.
 
     budget_id (optional) restricts the flattening to that budget.
+    Returns ALL flattened rows; the limit/offset window is applied
+    exactly once, by wrap_result in the handler (the consumer-wide
+    invariant - a former second slice here shifted the window twice
+    and returned alerts[offset*2 : ...]).
     """
     data = _list_all(
         "/budgets",
@@ -727,11 +729,9 @@ def list_budget_alerts(
             row.setdefault("budget_id", budget.get("id"))
             row["budget_name"] = budget.get("name")
             alerts.append(row)
-    total = len(alerts)
-    window = alerts[offset : offset + limit]
     return {
-        "items": window,
-        "total_count": total,
+        "items": alerts,
+        "total_count": len(alerts),
         "partial": data["partial"],
     }
 
