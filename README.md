@@ -51,7 +51,7 @@ Typical questions this server answers:
 | `list_consumption` | `billing_period` YYYY-MM (default: current month), `limit`/`offset` | Day-current spend per product/SKU for the period |
 | `list_discounts` | `limit`/`offset` | Discount balances (free-tier credit / vouchers): `mode`, `value_used`, `value_remaining` |
 | `list_taxes` | `billing_period` YYYY-MM (default: current month), `limit`/`offset` | Tax rates and values per period |
-| `list_charges` | `start_date_after`/`end_date_before` (RFC 3339 or YYYY-MM-DD, inclusive), `resource_ids`, `skus`, `invoice_ids`, `clamp_to_time_range`, `limit`/`offset` | Raw per-resource consumption charges (FinOps) — which resource drives a cost line, for any time window |
+| `list_charges` | `start_date_after`/`end_date_before` (RFC 3339 or YYYY-MM-DD, inclusive), `resource_ids`, `skus`, `invoice_ids` (all three server-side, SDK param forms, plus a local safety net: with any of them set, `total` is the filtered count), `clamp_to_time_range`, `limit`/`offset` | Raw per-resource consumption charges (FinOps) — which resource drives a cost line, for any time window |
 | `list_budgets` | `limit`/`offset` | Billing budgets: consumption limit per month, enabled flag, scope — incl. inlined alerts (read-only; configure budgets in the Console) |
 | `list_budget_alerts` | `budget_id` (optional), `limit`/`offset` | Flat view of budget alerts (threshold, notifications, `budget_id`/`budget_name`), flattened client-side — the API has no list-alerts endpoint |
 | `list_catalog_prices` | Exactly one locality: `global_catalog` / `region` / `zone` / `datacenter`; optional `product_types`, `status` (list; short forms `ga`/`beta`/`eol` mapped to long forms), `limit`/`offset` | Retail list prices per product/SKU (public Product Catalog) — "what would X cost?"; gross prices, no free-tier credits |
@@ -97,12 +97,16 @@ Every `list_*` tool returns the same envelope (JSON string):
 ```
 
 - `total` — overall number of matching rows (API total for the unfiltered
-  tools, filtered count for `list_invoices`); page with `offset` for more
+  tools; filtered count for `list_invoices` date filters and for
+  `list_charges` with `skus`/`resource_ids`/`invoice_ids` — the safety-net
+  filters walk the full result and count matches); page with `offset` for more
 - `truncated` — `total > offset + limit`, i.e. more rows exist beyond this
   window
 - `filters` — echo of the paging/filter parameters as applied
-- `warnings` — only present when a fetch was cut short (item cap or budget);
-  results are then partial and marked as such
+- `warnings` — present when a fetch was cut short (item cap or budget;
+  results are then partial and marked as such) or when an envelope hint
+  applies (e.g. zonal product_types on a region/global locality) — both
+  surface together when both apply
 
 ## Behavior under load and failures
 
@@ -206,7 +210,7 @@ billing/
                unavailable_exceptions -> 503)
 ```
 
-- **Gateway**: `scw_mcp.make_handle` (scw_mcp v2.2) — JSON-RPC over HTTP POST,
+- **Gateway**: `scw_mcp.make_handle` (scw_mcp v2.4) — JSON-RPC over HTTP POST,
   timing-safe Bearer auth, pre-auth per-IP (X-Real-IP trust model) +
   per-token rate limits, 401/405/413/429/503 hygiene, public `GET /health`
   with readiness, RFC 9728/8414 discovery, audit log without plaintext args
