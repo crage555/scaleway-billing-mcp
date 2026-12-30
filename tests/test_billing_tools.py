@@ -795,6 +795,7 @@ def test_list_charges_args_forwarded_and_echoed(monkeypatch):
     assert captured["start_date_after"] == "2026-12-01"
     assert captured["end_date_before"] == "2026-12-31T23:59:59Z"
     assert captured["resource_ids"] == ["res-1", "res-2"]
+    assert captured["skus"] == ["/storage/obj"]
     assert captured["clamp_to_time_range"] is True
     assert out["filters"] == args
 
@@ -904,6 +905,49 @@ def test_list_charges_early_stop_and_params(monkeypatch):
     assert [r["resource_id"] for r in out["results"]] == [
         f"r-{i}" for i in range(10, 15)
     ]
+
+
+def test_list_charges_skus_filter_is_sent_and_applied(monkeypatch):
+    """Issue #103: lowercase repeated skus reaches FinOps and only matches return."""
+    import io
+    import urllib.parse as up
+
+    captured = []
+    other = dict(CHARGE, sku="/storage/obj/other", resource_id="other")
+    charges = [CHARGE, other]
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        captured.append(url)
+        return io.BytesIO(
+            json.dumps({"charges": charges, "total_count": len(charges)}).encode()
+        )
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = scw_api.list_charges(skus=[CHARGE["sku"]])
+
+    assert len(captured) == 1
+    query = up.parse_qs(up.urlparse(captured[0]).query)
+    assert query["skus"] == [CHARGE["sku"]]
+    assert "SKUs" not in query
+    assert [c["resource_id"] for c in out["items"]] == [CHARGE["resource_id"]]
+    assert out["total_count"] == 1
+
+
+def test_list_charges_skus_excludes_unmatched_when_backend_ignores_filter(monkeypatch):
+    import io
+
+    other = dict(CHARGE, sku="/storage/obj/other", resource_id="other")
+    charges = [CHARGE, other]
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        return io.BytesIO(
+            json.dumps({"charges": charges, "total_count": len(charges)}).encode()
+        )
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = scw_api.list_charges(skus=[CHARGE["sku"]])
+    assert [c["resource_id"] for c in out["items"]] == [CHARGE["resource_id"]]
+    assert out["total_count"] == 1
 
 
 # ---- list_budgets / list_budget_alerts (issue #44) ----
