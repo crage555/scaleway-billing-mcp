@@ -66,10 +66,13 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
         )
     if name == "get_invoice":
         invoice = scw_api.get_invoice(_validated_invoice_id(arguments))
-        return json.dumps(invoice, ensure_ascii=False, indent=2)
+        # compact like wrap_result (external review): the envelope
+        # travels as MCP text content - indentation is pure token
+        # overhead and inflates large payloads (PDF base64!)
+        return json.dumps(invoice, ensure_ascii=False)
     if name == "get_invoice_pdf":
         pdf = scw_api.get_invoice_pdf(_validated_invoice_id(arguments))
-        return json.dumps(pdf, ensure_ascii=False, indent=2)
+        return json.dumps(pdf, ensure_ascii=False)
     if name == "export_invoices":
         start_after = arguments.get("billing_period_start_after")
         start_before = arguments.get("billing_period_start_before")
@@ -86,7 +89,7 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
             billing_period_start_before=(start_before or None),
             invoice_type=(invoice_type.strip() if invoice_type else None),
         )
-        return json.dumps(csv, ensure_ascii=False, indent=2)
+        return json.dumps(csv, ensure_ascii=False)
     if name in ("list_invoice_lines", "list_discount_lines"):
         # both tools differ only in the backend function (issue #79 twins)
         invoice_id = _validated_invoice_id(arguments)
@@ -438,7 +441,7 @@ def _readiness_ttl_s() -> int:
 def _billing_probe() -> dict:
     """One cheap authenticated call: proves key validity + API reachability."""
     try:
-        scw_api._get_json("/discounts", {"page": 1, "page_size": 1})
+        scw_api.readiness_probe()
     except scw_api.SourceUnavailable:
         return {"ready": False, "error_kind": "backend_unavailable"}
     except scw_api.BillingApiError as exc:
@@ -450,20 +453,29 @@ def _billing_probe() -> dict:
     return {"ready": True}
 
 
+_handler = None
+
+
 def handle(event, context):
-    return make_handle(
-        token=load_token("MCP_TOKEN_BILLING"),
-        tools=TOOLS,
-        server_info={"name": SERVER_NAME, "version": VERSION},
-        call_tool=call_tool,
-        health_info={"function": os.environ.get("SCW_FUNCTION_NAME", SERVER_NAME)},
-        readiness=_readiness,
-        # RuntimeError covers BillingApiError (a subclass); OSError stays
-        # listed because SourceUnavailable IS an OSError and must NOT map
-        # to -32000 - the gateway checks unavailable_exceptions BEFORE
-        # tool_error_classes, so the SourceUnavailable entry wins. Order
-        # is load-bearing (external review): do not "simplify" it away.
-        tool_error_classes=(RuntimeError, OSError),
-        unavailable_exceptions=(scw_api.SourceUnavailable,),
-        value_error_as_result=True,
-    )(event, context)
+    # Built once per process (external review): one closure instead of
+    # one per request, load_token runs once. Lazy, not at import - the
+    # module import stays side-effect-light for fast cold starts.
+    global _handler
+    if _handler is None:
+        _handler = make_handle(
+            token=load_token("MCP_TOKEN_BILLING"),
+            tools=TOOLS,
+            server_info={"name": SERVER_NAME, "version": VERSION},
+            call_tool=call_tool,
+            health_info={"function": os.environ.get("SCW_FUNCTION_NAME", SERVER_NAME)},
+            readiness=_readiness,
+            # RuntimeError covers BillingApiError (a subclass); OSError stays
+            # listed because SourceUnavailable IS an OSError and must NOT map
+            # to -32000 - the gateway checks unavailable_exceptions BEFORE
+            # tool_error_classes, so the SourceUnavailable entry wins. Order
+            # is load-bearing (external review): do not "simplify" it away.
+            tool_error_classes=(RuntimeError, OSError),
+            unavailable_exceptions=(scw_api.SourceUnavailable,),
+            value_error_as_result=True,
+        )
+    return _handler(event, context)

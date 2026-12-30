@@ -363,6 +363,15 @@ def list_invoices(
     }
 
 
+def readiness_probe() -> dict:
+    """One cheap authenticated call for the handler's readiness check:
+    proves key validity + API reachability. Public surface for the
+    handler (external review) - it has no business calling _get_json.
+    Raises SourceUnavailable (backend unreachable) or BillingApiError
+    (auth/other API errors) - classification is the caller's job."""
+    return _get_json("/discounts", {"page": 1, "page_size": 1})
+
+
 def get_invoice(invoice_id: str) -> dict:
     """Return a single invoice with details and download URL."""
     return _get_json(f"/invoices/{urllib.parse.quote(invoice_id, safe='')}")
