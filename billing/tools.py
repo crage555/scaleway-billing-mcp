@@ -72,8 +72,10 @@ TOOLS = [
             "({invoice_id, mime_type, size_bytes, data_base64}) - decode "
             "data_base64 locally and deliver it as a file. Voided or "
             "not-yet-issued invoices have no PDF and return a readable "
-            "error. The payload is capped (BILLING_MAX_PDF_BYTES, default "
-            "4 MiB) - for larger PDFs use the download_url from get_invoice."
+            "error. The base64 payload (data_base64) is capped at "
+            "4 MiB WIRE size (BILLING_MAX_PDF_BYTES - that is ~3 MiB "
+            "decoded) - for larger PDFs use the download_url from "
+            "get_invoice."
         ),
         "inputSchema": {
             "type": "object",
@@ -95,9 +97,10 @@ TOOLS = [
             "as a .csv file for the user. All filters optional, applied "
             "server-side: billing_period_start_after/before (YYYY-MM-DD, "
             "sent as midnight UTC; boundary semantics per the API) and "
-            "invoice_type (periodic, purchase, credit_note). Payload "
-            "capped at 4 MiB (BILLING_MAX_CSV_BYTES) - narrow the export "
-            "via the filters if exceeded."
+            "invoice_type (periodic, purchase, credit_note). The base64 "
+            "payload is capped at 4 MiB WIRE size (BILLING_MAX_CSV_BYTES, "
+            "~3 MiB decoded) - narrow the export via the filters if "
+            "exceeded."
         ),
         "inputSchema": {
             "type": "object",
