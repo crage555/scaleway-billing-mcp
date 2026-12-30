@@ -163,9 +163,7 @@ def _parse_date(value: str, label: str) -> date:
             return datetime.strptime(value, fmt).date()
         except ValueError:
             continue
-    raise BillingApiError(
-        f"{label} is not a valid date (YYYY-MM-DD or RFC 3339): {value!r}"
-    )
+    raise ValueError(f"{label} is not a valid date (YYYY-MM-DD or RFC 3339): {value!r}")
 
 
 def _invoice_start_date(invoice: dict, invoice_id: str) -> date:
@@ -610,15 +608,18 @@ def list_catalog_prices(
     retail prices are gross list prices, free-tier credits and
     discounts are not included (those live in the billing tools).
     """
+    # global_catalog=False is an explicit "not global" - it counts as
+    # UNSET for the exactly-one-locality rule (false + region is a valid
+    # choice), while global_catalog=True selects the global catalog
     locality = [
-        ("global", global_catalog is not None),
+        ("global", global_catalog is True),
         ("region", region is not None),
         ("zone", zone is not None),
         ("datacenter", datacenter is not None),
     ]
     set_count = sum(1 for _, is_set in locality if is_set)
     if set_count != 1:
-        raise BillingApiError(
+        raise ValueError(
             "exactly one locality is required: global_catalog, region, "
             "zone or datacenter"
         )
@@ -791,7 +792,7 @@ def list_charges(
         else None
     )
     if after is not None and before is not None and after > before:
-        raise BillingApiError("start_date_after must be <= end_date_before")
+        raise ValueError("start_date_after must be <= end_date_before")
     if after is not None:
         # Issue #84: send the PARSED value as RFC 3339 UTC, not the raw
         # input string - the FinOps API rejects date-only values with a

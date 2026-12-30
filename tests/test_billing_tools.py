@@ -234,7 +234,7 @@ def test_api_date_filter_local_windows(monkeypatch):
 
 def test_api_date_filter_invalid_value(monkeypatch):
     monkeypatch.setattr(scw_http, "http_open", _mock_api([INVOICE]))
-    with pytest.raises(scw_api.BillingApiError, match="started_after"):
+    with pytest.raises(ValueError, match="started_after"):
         scw_api.list_invoices(started_after="not-a-date")
 
 
@@ -822,7 +822,7 @@ def test_list_charges_invalid_date_rejected(monkeypatch):
 
 def test_list_charges_start_after_end_rejected():
     # validation happens in scw_api.list_charges BEFORE any HTTP call
-    with pytest.raises(scw_api.BillingApiError, match="start_date_after"):
+    with pytest.raises(ValueError, match="start_date_after"):
         call_tool(
             "list_charges",
             {"start_date_after": "2026-12-31", "end_date_before": "2026-12-01"},
@@ -866,6 +866,21 @@ def test_list_charges_token_walk(monkeypatch):
     assert out["total"] == 7
     assert len(out["results"]) == 7
     assert seen_tokens == ["tok-2", "tok-3"]
+
+
+def test_list_charges_string_list_stripped(monkeypatch):
+    """External review: padded list items reached the API unstripped."""
+    captured = {}
+
+    def fake(**kwargs):
+        captured.update(kwargs)
+        return {"items": [CHARGE], "total_count": 1, "partial": False}
+
+    monkeypatch.setattr(scw_api, "list_charges", fake)
+    json.loads(
+        call_tool("list_charges", {"resource_ids": ["  res-1  ", "res-2"]}, None)
+    )
+    assert captured["resource_ids"] == ["res-1", "res-2"]
 
 
 def test_list_charges_early_stop_and_params(monkeypatch):
@@ -1157,11 +1172,59 @@ def test_list_catalog_prices_no_auth_and_params(monkeypatch):
 
 def test_list_catalog_prices_locality_rules():
     # no locality -> readable error before any HTTP call
-    with pytest.raises(scw_api.BillingApiError, match="exactly one locality"):
+    with pytest.raises(ValueError, match="exactly one locality"):
         call_tool("list_catalog_prices", {}, None)
     # two localities -> same readable error
-    with pytest.raises(scw_api.BillingApiError, match="exactly one locality"):
+    with pytest.raises(ValueError, match="exactly one locality"):
         call_tool("list_catalog_prices", {"region": "fr-par", "zone": "fr-par-1"}, None)
+
+
+def test_list_catalog_prices_global_false_plus_region_valid(monkeypatch):
+    """External review: global_catalog=False is an explicit 'not global' -
+    together with a region it is exactly ONE locality and must succeed."""
+    seen = {}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        import io
+
+        seen["url"] = url
+        page = {"products": [], "total_count": 0}
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(
+        call_tool(
+            "list_catalog_prices", {"global_catalog": False, "region": "fr-par"}, None
+        )
+    )
+    assert "global=false" in seen["url"] and "region=fr-par" in seen["url"]
+    assert out["total"] == 0
+
+
+def test_list_catalog_prices_partial_and_hints_coexist(monkeypatch):
+    """External review: partial warnings used to swallow envelope hints
+    ('_partial_warning(data) or data.get("hints")') - both must surface."""
+    data = {
+        "items": [],
+        "total_count": 0,
+        "partial": True,
+        "hints": ["zonal product_types (gpu) return 0 rows ..."],
+    }
+
+    def fake(**kwargs):
+        return data
+
+    monkeypatch.setattr(scw_api, "list_catalog_prices", fake)
+    out = json.loads(
+        call_tool(
+            "list_catalog_prices",
+            {"global_catalog": True, "limit": 5},
+            None,
+        )
+    )
+    assert len(out["warnings"]) == 2
+    assert "partial result" in out["warnings"][0]
+    assert out["warnings"][1] == data["hints"][0]
 
 
 def test_list_catalog_prices_global(monkeypatch):
@@ -1182,7 +1245,7 @@ def test_list_catalog_prices_global(monkeypatch):
 def test_list_catalog_prices_invalid_args():
     # empty string counts as unset (consistent with the date validators)
     # -> then the locality rule fires, before any HTTP call
-    with pytest.raises(scw_api.BillingApiError, match="exactly one locality"):
+    with pytest.raises(ValueError, match="exactly one locality"):
         call_tool("list_catalog_prices", {"region": ""}, None)
     with pytest.raises(ValueError):
         call_tool("list_catalog_prices", {"product_types": "storage"}, None)
@@ -1493,7 +1556,7 @@ def test_export_invoices_credit_note_accepted(monkeypatch):
 
 
 def test_export_invoices_bad_date():
-    with pytest.raises(scw_api.BillingApiError, match="not a valid date"):
+    with pytest.raises(ValueError, match="not a valid date"):
         call_tool("export_invoices", {"billing_period_start_after": "Januar"}, None)
 
 
@@ -1805,6 +1868,19 @@ def test_readiness_cache_one_probe_per_ttl(monkeypatch):
     assert first == second == third == {"ready": True}
     assert len(calls) == 1
     assert "/discounts" in calls[0]
+
+
+def test_readiness_whitespace_secret_counts_as_missing(monkeypatch):
+    """External review: a whitespace-only secret passed the presence check
+    and failed later in the probe as api_error - it must degrade to the
+    helpful missing_secrets state (env() trims the same way)."""
+    from billing.handler import _readiness
+
+    _clear_readiness_cache()
+    monkeypatch.setenv("BILLING_SECRET_KEY", "   ")
+    out = _readiness()
+    assert out["ready"] is False
+    assert out["missing_secrets"] == ["BILLING_SECRET_KEY"]
 
 
 def test_readiness_missing_secret_makes_no_api_call(monkeypatch):
