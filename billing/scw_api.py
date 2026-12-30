@@ -473,27 +473,7 @@ def export_invoices(
     if invoice_type is not None:
         params["invoice_type"] = invoice_type
 
-    try:
-        data = _get_json("/export-invoices", params)
-    except BillingApiError as exc:
-        # Issue #81 (live evidence 2026-12-25): the Scaleway API rejects
-        # invoice_type=credit_note on the export endpoint with HTTP 400
-        # ("must be true") although the official SDK enum documents the
-        # value. API-side validation bug - map it to a readable message so
-        # agents can advise the user instead of surfacing the raw
-        # "must be true". Other 400s keep the generic mapping.
-        if invoice_type == "credit_note" and "HTTP 400" in str(exc):
-            raise BillingApiError(
-                "The Scaleway Billing API currently rejects "
-                "invoice_type=credit_note on the export endpoint (HTTP 400, "
-                "an API-side validation issue; the value is documented in the "
-                "official SDK enum). Drop the invoice_type filter or use "
-                "periodic/purchase. For credit notes specifically, use "
-                "list_invoices with invoice_type=credit_note instead - "
-                "the list endpoint supports the filter (official Scaleway "
-                "workaround, issue #81)."
-            ) from None
-        raise
+    data = _get_json("/export-invoices", params)
     content_type = data.get("content_type") or "text/csv"
     _, decoded = _b64_content(data, "CSV", "the invoice export")
     try:

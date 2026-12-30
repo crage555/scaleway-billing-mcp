@@ -1546,12 +1546,31 @@ def _mock_export_400(monkeypatch):
     monkeypatch.setattr(scw_http, "http_open", fake_open)
 
 
-def test_export_invoices_credit_note_400_readable(monkeypatch):
-    _mock_export_400(monkeypatch)
-    with pytest.raises(
-        scw_api.BillingApiError, match="rejects invoice_type=credit_note"
-    ):
+def test_export_invoices_credit_note_passes_through(monkeypatch):
+    """Issue #81 resolved upstream: the export endpoint accepts
+    invoice_type=credit_note again - the request goes through unmodified,
+    no client-side mapping in the way, and a successful export returns
+    the CSV envelope."""
+    import base64
+    import io
+
+    captured = {}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        captured["url"] = url
+        payload = {
+            "content": base64.b64encode(b"invoice_id,value\ncn-1,5.00").decode(),
+            "content_type": "text/csv",
+        }
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    out = json.loads(
         call_tool("export_invoices", {"invoice_type": "credit_note"}, None)
+    )
+    assert "invoice_type=credit_note" in captured["url"]
+    assert out["data_text"].startswith("invoice_id,value")
+    assert out["mime_type"] == "text/csv"
 
 
 def test_export_invoices_other_400_keeps_generic_mapping(monkeypatch):
@@ -1712,14 +1731,6 @@ def test_list_invoices_invoice_type_untouched_default(monkeypatch):
     monkeypatch.setattr(scw_http, "http_open", fake_open)
     json.loads(call_tool("list_invoices", {}, None))
     assert "invoice_type" not in captured["url"]
-
-
-def test_export_credit_note_400_message_mentions_workaround(monkeypatch):
-    _mock_export_400(monkeypatch)
-    with pytest.raises(
-        scw_api.BillingApiError, match="list_invoices with invoice_type=credit_note"
-    ):
-        call_tool("export_invoices", {"invoice_type": "credit_note"}, None)
 
 
 # ---- deepened readiness: probe, error_kind, cache (issue #74) ----

@@ -40,10 +40,7 @@ TOOLS = [
                     "type": "string",
                     "enum": ["periodic", "purchase", "credit_note"],
                     "description": (
-                        "Filter by invoice type - applied server-side by "
-                        "the API. The official path for credit notes (the "
-                        "CSV export endpoint rejects "
-                        "invoice_type=credit_note, issue #81)."
+                        "Filter by invoice type - applied server-side by the API."
                     ),
                 },
             },
