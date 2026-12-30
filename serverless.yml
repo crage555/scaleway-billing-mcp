@@ -39,7 +39,10 @@ package:
     - "!requirements-test.txt"
     - "!.gitignore"
     - "!serverless.yml"
-    - "!serverless.yml.example"
+    # .test-vendor/** (CI vendor checkout) is not in the repo, but a local
+    # deploy from a worked-in checkout would ship it (review round 3);
+    # the dead !serverless.yml.example entry (file never existed) is gone.
+    - "!.test-vendor/**"
     # Only billing/ and the bundled scw_mcp/ ship in the function zip
     # (runtime needs nothing else; all repo metadata stays out).
 
