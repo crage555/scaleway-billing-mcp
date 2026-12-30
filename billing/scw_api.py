@@ -11,6 +11,7 @@ SCW_SECRET_KEY.
 from __future__ import annotations
 
 import base64
+import binascii
 import json
 import logging
 import time
@@ -75,7 +76,16 @@ FETCH_HARD_LIMIT_S = 55.0
 
 
 class BillingApiError(RuntimeError):
-    """Backend (Scaleway Billing API) error with a readable message."""
+    """Backend (Scaleway Billing API) error with a readable message.
+
+    status_code carries the upstream HTTP status when one was received
+    (None for decode/cap errors with no response) - consumers classify
+    by attribute instead of parsing the message text.
+    """
+
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class SourceUnavailable(OSError):
@@ -108,7 +118,11 @@ def _get_json(
         # (product_types=a&product_types=b). Issue #51: the catalog API
         # rejects comma-joined multi-values with HTTP 400 ("is not a valid
         # value") - it wants one enum value per repeated parameter.
-        url += "?" + urllib.parse.urlencode(params, doseq=True)
+        # "&" not "?" when the path already carries a query string
+        # (external review: never the case today, but no silent
+        # breakage if one is ever added)
+        sep = "&" if "?" in url else "?"
+        url += sep + urllib.parse.urlencode(params, doseq=True)
     try:
         # get_with_retry (scw_mcp >= v1.9): bounded retry for this idempotent
         # GET — a single transient blip (connection error, timeout, HTTP
@@ -140,11 +154,17 @@ def _get_json(
             wait = f", retry after {retry_after}s" if retry_after else ""
             raise BillingApiError(
                 f"Scaleway API rate limit (HTTP 429) for {path}{wait} - "
-                "slow down (sequential calls, small batches) and retry later"
+                "slow down (sequential calls, small batches) and retry later",
+                status_code=429,
             ) from None
+        # SAS-10 spirit (external review): the upstream body may carry
+        # internal details - the client gets a clean status+path message,
+        # the full (truncated) body goes to the server log only.
         body = exc.read().decode("utf-8", "replace")[:300]
+        _log.warning("Scaleway Billing API HTTP %s for %s: %s", exc.code, path, body)
         raise BillingApiError(
-            f"Scaleway Billing API returned HTTP {exc.code} for {path}: {body}"
+            f"Scaleway Billing API returned HTTP {exc.code} for {path}",
+            status_code=exc.code,
         ) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise SourceUnavailable(
@@ -365,7 +385,9 @@ def _b64_content(data: dict, what: str, subject: str) -> tuple[str, bytes]:
         )
     try:
         decoded = base64.b64decode(content, validate=True)
-    except Exception:
+    except (binascii.Error, ValueError):
+        # binascii.Error is a ValueError subclass; catching the pair
+        # precisely (external review) keeps programming errors loud
         raise BillingApiError(
             f"Scaleway Billing API returned invalid Base64 for {subject}"
         ) from None
@@ -415,11 +437,15 @@ def get_invoice_pdf(invoice_id: str) -> dict:
         )
 
     max_bytes = _capped_max_bytes("BILLING_MAX_PDF_BYTES", MAX_PDF_BYTES_DEFAULT)
-    if len(decoded) > max_bytes:
+    # The cap governs the ENCODED payload that travels as data_base64
+    # in the JSON-RPC response (external review: 4 MiB decoded would be
+    # ~5.33 MiB on the wire - the platform response limit is 6 MiB)
+    if len(content) > max_bytes:
         raise BillingApiError(
-            f"Invoice PDF is {len(decoded)} bytes, above the "
-            f"{max_bytes}-byte cap (BILLING_MAX_PDF_BYTES) - fetch it "
-            "directly via the invoice download_url instead"
+            f"Invoice PDF is {len(content)} bytes base64-encoded "
+            f"(decoded {len(decoded)}), above the {max_bytes}-byte "
+            "cap (BILLING_MAX_PDF_BYTES) - fetch it directly via the "
+            "invoice download_url instead"
         )
     return {
         "invoice_id": invoice_id,
@@ -473,7 +499,7 @@ def export_invoices(
 
     data = _get_json("/export-invoices", params)
     content_type = data.get("content_type") or "text/csv"
-    _, decoded = _b64_content(data, "CSV", "the invoice export")
+    content, decoded = _b64_content(data, "CSV", "the invoice export")
     try:
         text = decoded.decode("utf-8")
     except UnicodeDecodeError:
@@ -482,11 +508,13 @@ def export_invoices(
         ) from None
 
     max_bytes = _capped_max_bytes("BILLING_MAX_CSV_BYTES", MAX_CSV_BYTES_DEFAULT)
-    if len(decoded) > max_bytes:
+    # Encoded-length cap, same rationale as the PDF cap above
+    if len(content) > max_bytes:
         raise BillingApiError(
-            f"Invoice CSV export is {len(decoded)} bytes, above the "
-            f"{max_bytes}-byte cap (BILLING_MAX_CSV_BYTES) - narrow the "
-            "export with the date filters or invoice_type"
+            f"Invoice CSV export is {len(content)} bytes base64-encoded "
+            f"(decoded {len(decoded)}), above the {max_bytes}-byte cap "
+            "(BILLING_MAX_CSV_BYTES) - narrow the export with the date "
+            "filters or invoice_type"
         )
     return {
         "mime_type": content_type,
