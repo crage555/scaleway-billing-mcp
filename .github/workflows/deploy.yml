@@ -1,6 +1,7 @@
 # Deploy the billing MCP function to Scaleway via the reusable, SHA-pinned
 # workflow. scw_mcp is merged into the function zip via `bundle:` — the bundle
-# SHA must match the one vendored in the test workflow.
+# SHA must match the one vendored in the test workflow (ENFORCED by
+# test_bundle_sha_deploy_and_test_workflow_match, review round 3).
 name: Deploy to Scaleway
 
 on:
@@ -8,6 +9,18 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Serialize production deploys (review round 3): two merges within minutes
+# must not run parallel deploys into the same namespace - two independent
+# processes would race update_function and poll the same target.
+# cancel-in-progress: false — a started deploy always finishes.
+concurrency:
+  group: deploy-billing-mcp
+  cancel-in-progress: false
+
+# Deliberately NO environment:/approval gate: the merge review IS the gate
+# in this single-maintainer repo — every production change lands through a
+# reviewed PR. Adding an environment later changes nothing here (the deploy
+# job just inherits the wait).
 permissions:
   contents: read
 

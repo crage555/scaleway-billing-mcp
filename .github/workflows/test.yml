@@ -20,6 +20,8 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
+          # Single target (review round 3 follow-up): the runtime IS
+          # python314 and requires-python is >=3.14 - tested == shipped.
           python-version: "3.14"
 
       - name: Install test runner + linter (hash-pinned)

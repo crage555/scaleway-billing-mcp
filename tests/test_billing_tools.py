@@ -1954,6 +1954,27 @@ def test_get_invoice_pdf_cap_governs_encoded_length(monkeypatch):
         call_tool("get_invoice_pdf", {"invoice_id": INVOICE["id"]}, None)
 
 
+def test_bundle_sha_deploy_and_test_workflow_match():
+    """Review round 3: deploy.yml claims the bundle SHA "must match the one
+    vendored in the test workflow" - the claim was never enforced, and a
+    one-sided bump (deploy.yml only) would test against a DIFFERENT scw_mcp
+    than what ships. This guard parses both workflow files and pins the
+    coupling."""
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    deploy = (root / ".github" / "workflows" / "deploy.yml").read_text()
+    test = (root / ".github" / "workflows" / "test.yml").read_text()
+    match = re.search(r"scaleway-mcp-common@([0-9a-f]{40})", deploy)
+    assert match, "deploy.yml: no pinned bundle SHA found"
+    sha = match.group(1)
+    assert test.count(sha) >= 2, (
+        "test.yml must vendor the SAME scw_mcp commit the deploy ships "
+        "(fetch line + rev-parse verification)"
+    )
+
+
 def test_version_single_source_of_truth():
     """External review: VERSION lives in the handler AND in pyproject.toml
     - two places that drift apart silently. The test reads pyproject from

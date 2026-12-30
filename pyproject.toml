@@ -4,7 +4,11 @@ version = "1.2.0"
 description = "Read-only Scaleway Billing MCP server (invoices) on Scaleway Serverless Functions, built on scw_mcp"
 readme = "README.md"
 license = { text = "Apache-2.0" }
-requires-python = ">=3.11"
+# Single runtime target (review round 3 follow-up): the consumer deploys
+# ONLY as a Scaleway Function on python314 - nobody pip-installs it.
+# >=3.14 matches what is tested and shipped; a 3.11 matrix row would
+# guard a claim nobody uses and block 3.12+ features later.
+requires-python = ">=3.14"
 dependencies = []
 
 [tool.pytest.ini_options]
