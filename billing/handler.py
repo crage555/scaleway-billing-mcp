@@ -262,7 +262,7 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
         return wrap_result(
             data["items"],
             limit,
-            warnings=_partial_warning(data) or data.get("hints"),
+            warnings=(_partial_warning(data) or []) + (data.get("hints") or []),
             meta=filters,
             offset=offset,
             total=data["total_count"],
@@ -347,7 +347,8 @@ def _validated_string_list(arguments: dict, key: str) -> list[str] | None:
         isinstance(item, str) and item.strip() for item in value
     ):
         raise ValueError(f"{key} must be a list of non-empty strings")
-    return value or None
+    stripped = [item.strip() for item in value]
+    return stripped or None
 
 
 def _validated_opt_string(arguments: dict, key: str) -> str | None:
@@ -405,6 +406,9 @@ def _readiness() -> dict:
     cold instance (minScale: 0) costs one bounded API round-trip; within
     the TTL every answer comes from the cache in milliseconds.
     """
+    # strip like env() does: a whitespace-only secret is NOT configured
+    # (it would fail _auth_headers anyway) - reporting it as missing is
+    # the helpful degraded state
     missing = [
         name
         for name in (
@@ -412,7 +416,7 @@ def _readiness() -> dict:
             "BILLING_SECRET_KEY",
             "BILLING_ORGANIZATION_ID",
         )
-        if not os.environ.get(name)
+        if not (os.environ.get(name) or "").strip()
     ]
     if missing:
         return {"ready": False, "missing_secrets": missing}
