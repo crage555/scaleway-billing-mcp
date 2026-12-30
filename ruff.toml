@@ -4,10 +4,23 @@
 [lint]
 select = ["E9", "F", "S", "B", "RUF"]
 
-# S310 (urlopen): API calls run through scw_mcp.http (TLS 1.2+, cert verification,
-# same-origin redirect protection). PLR2004: magic numbers in validators are fine.
-ignore = ["S310", "PLR2004"]
+# S310 (urlopen): API calls run through scw_mcp.http_client (TLS 1.2+,
+# cert verification, same-origin redirect protection). Review round 4:
+# the former PLR2004 ignore was DEAD (the PLR group was never selected -
+# a later "select PLR" would have silently switched the rule off);
+# activate a group deliberately and re-decide per rule then.
+ignore = ["S310"]
 
 [lint.per-file-ignores]
-# Tests: asserts allowed, test tokens are fixtures (no real secrets)
-"tests/**" = ["S101", "S105", "S106", "S107", "SIM115"]
+# Tests: asserts allowed, test tokens are fixtures (no real secrets).
+# SIM115 was a dead entry too (SIM never selected) - removed with the
+# same rationale.
+"tests/**" = ["S101", "S105", "S106", "S107"]
+
+# Explicit on purpose (review round 4): ruff format --check runs in CI,
+# and the format contract (default style, line length 88 via the
+# top-level default) should be VISIBLE, not implicit.
+[format]
+# defaults: quote-style = "double", indent-style = "space", line-length 88
+# (shared top-level default). The >=3.14 requires-python makes ruff's
+# formatter target py314: PEP 758 paren-less multi-except applies.
