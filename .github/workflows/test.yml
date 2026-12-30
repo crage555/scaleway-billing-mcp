@@ -15,20 +15,14 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      # 3.11 + 3.14: requires-python >=3.11 is TESTED, not just
-      # declared (review round 3); the runtime stays python314.
-      matrix:
-        python-version: ["3.11", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          # requires-python >=3.11 must be TESTED, not just declared
-          # (review round 3) — stdlib-only consumer, the extra row is
-          # cheap. The runtime is python314; 3.11 guards the claim.
-          python-version: ${{ matrix.python-version }}
+          # Single target (review round 3 follow-up): the runtime IS
+          # python314 and requires-python is >=3.14 - tested == shipped.
+          python-version: "3.14"
 
       - name: Install test runner + linter (hash-pinned)
         run: "pip install --require-hashes --only-binary=:all: -r requirements-test.txt"
