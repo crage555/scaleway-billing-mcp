@@ -929,6 +929,12 @@ def test_list_charges_skus_filter_is_sent_and_applied(monkeypatch):
     query = up.parse_qs(up.urlparse(captured[0]).query)
     assert query["skus"] == [CHARGE["sku"]]
     assert "SKUs" not in query
+
+    # two SKUs pin the REPEATED param form (doseq), not comma-joined
+    captured.clear()
+    scw_api.list_charges(skus=[CHARGE["sku"], "/storage/obj/other"])
+    query = up.parse_qs(up.urlparse(captured[0]).query)
+    assert query["skus"] == [CHARGE["sku"], "/storage/obj/other"]
     assert [c["resource_id"] for c in out["items"]] == [CHARGE["resource_id"]]
     assert out["total_count"] == 1
 
