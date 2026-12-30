@@ -1589,6 +1589,79 @@ def test_export_invoices_size_cap(monkeypatch):
         call_tool("export_invoices", {}, None)
 
 
+def test_export_cap_governs_encoded_wire_length(monkeypatch):
+    """External review: the cap governs the BASE64 payload that travels in
+    the JSON-RPC response, not the decoded bytes - a payload that fits the
+    cap decoded but exceeds it encoded must be rejected (4 MiB decoded
+    would be ~5.33 MiB on the wire against the 6 MiB response limit)."""
+    import base64 as b64
+
+    content = b64.b64encode(b"0123456789abcdef").decode()  # 24 chars encoded
+    assert len(b64.b64decode(content)) == 16  # 16 decoded - under a 20 cap
+    _mock_export_api(monkeypatch, body={"content": content})
+    monkeypatch.setenv("BILLING_MAX_CSV_BYTES", "20")
+    with pytest.raises(scw_api.BillingApiError, match="base64-encoded"):
+        call_tool("export_invoices", {}, None)
+
+
+def test_api_error_message_carries_no_upstream_body(monkeypatch):
+    """External review (SAS-10 spirit): upstream response bodies may carry
+    internal details - the client message is status+path only, the body
+    goes to the server log."""
+    import io
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.HTTPError(
+            url,
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b'{"message": "internal-detail-Xy9"}'),
+        )
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    with pytest.raises(scw_api.BillingApiError, match="HTTP 400") as exc_info:
+        scw_api._get_json("/invoices")
+    assert "internal-detail-Xy9" not in str(exc_info.value)
+    assert exc_info.value.status_code == 400
+
+
+def test_api_error_status_code_attribute_on_429(monkeypatch):
+    """The classification attribute is pinned for the rate-limit path too."""
+    import io
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        raise urllib.error.HTTPError(
+            url,
+            429,
+            "Too Many Requests",
+            {"Retry-After": "7"},
+            io.BytesIO(b"{}"),
+        )
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    with pytest.raises(scw_api.BillingApiError, match="retry after 7s") as ei:
+        scw_api._get_json("/invoices")
+    assert ei.value.status_code == 429
+
+
+def test_get_json_appends_params_with_amp_when_path_has_query(monkeypatch):
+    """External review: a path that already carries a query string gets
+    '&' instead of a broken second '?'."""
+    import io
+
+    seen = {}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        seen["url"] = url
+        return io.BytesIO(json.dumps({}).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    scw_api._get_json("/x?z=1", {"page": 2})
+    assert seen["url"].count("?") == 1
+    assert seen["url"].endswith("/x?z=1&page=2")
+
+
 def test_export_invoices_invalid_base64(monkeypatch):
     _mock_export_api(monkeypatch, body={"content": "!!!not-base64!!!"})
     with pytest.raises(scw_api.BillingApiError, match="invalid Base64"):

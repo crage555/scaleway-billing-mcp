@@ -442,7 +442,9 @@ def _billing_probe() -> dict:
     except scw_api.SourceUnavailable:
         return {"ready": False, "error_kind": "backend_unavailable"}
     except scw_api.BillingApiError as exc:
-        if "HTTP 401" in str(exc) or "HTTP 403" in str(exc):
+        # Attribute, not message text (external review): a reworded
+        # message must never silently turn auth_error into api_error
+        if getattr(exc, "status_code", None) in (401, 403):
             return {"ready": False, "error_kind": "auth_error"}
         return {"ready": False, "error_kind": "api_error"}
     return {"ready": True}
@@ -456,7 +458,12 @@ def handle(event, context):
         call_tool=call_tool,
         health_info={"function": os.environ.get("SCW_FUNCTION_NAME", SERVER_NAME)},
         readiness=_readiness,
-        tool_error_classes=(scw_api.BillingApiError, RuntimeError, OSError),
+        # RuntimeError covers BillingApiError (a subclass); OSError stays
+        # listed because SourceUnavailable IS an OSError and must NOT map
+        # to -32000 - the gateway checks unavailable_exceptions BEFORE
+        # tool_error_classes, so the SourceUnavailable entry wins. Order
+        # is load-bearing (external review): do not "simplify" it away.
+        tool_error_classes=(RuntimeError, OSError),
         unavailable_exceptions=(scw_api.SourceUnavailable,),
         value_error_as_result=True,
     )(event, context)
