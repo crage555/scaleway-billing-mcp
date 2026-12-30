@@ -779,6 +779,14 @@ def list_charges(
     never from the client - the endpoint mandates organization_ids or
     project_ids and we keep the least-exposure pattern of the other tools.
 
+    skus (issue #103): sent server-side as the REPEATED lowercase `skus`
+    query param (the old uppercase comma-joined `SKUs` key was silently
+    ignored). Because a server-side filter that may be ignored cannot be
+    the contract, results are additionally filtered LOCALLY by each
+    charge's sku - with skus set the call walks the full result
+    (needed=None; fetch guards bound it) and total_count is the number
+    of FILTERED charges, like the date-filtered list_invoices case.
+
     Note: FinOps data is calculated differently from consumption data
     (rounding/aggregation), so small discrepancies between both sources
     are expected. resource_name is only populated if the product enabled
