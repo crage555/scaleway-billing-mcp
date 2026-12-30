@@ -779,13 +779,19 @@ def list_charges(
     never from the client - the endpoint mandates organization_ids or
     project_ids and we keep the least-exposure pattern of the other tools.
 
-    skus (issue #103): sent server-side as the REPEATED lowercase `skus`
-    query param (the old uppercase comma-joined `SKUs` key was silently
-    ignored). Because a server-side filter that may be ignored cannot be
-    the contract, results are additionally filtered LOCALLY by each
-    charge's sku - with skus set the call walks the full result
+    Query keys follow the official SDK (billing/v2beta1 ListCharges):
+    snake_case, filters repeated per value - `start_date_after`,
+    `end_date_before`, `resource_ids`, `skus`, `invoice_ids`,
+    `clamp_to_time_range` (issues #103 and the same-key cluster: the
+    old camelCase/comma-joined forms were silently ignored by the
+    backend). Because a server-side filter that may be ignored cannot
+    be the contract, skus/resource_ids/invoice_ids results are
+    additionally filtered LOCALLY by each charge's sku/resource_id/
+    invoice_id - with any of them set the call walks the full result
     (needed=None; fetch guards bound it) and total_count is the number
     of FILTERED charges, like the date-filtered list_invoices case.
+    Date windows are NOT locally re-filtered (their windowing/clamp
+    semantics belong to the server; the key fix restores them).
 
     Note: FinOps data is calculated differently from consumption data
     (rounding/aggregation), so small discrepancies between both sources
@@ -813,36 +819,39 @@ def list_charges(
         # _parse_timestamp already normalizes offset inputs to UTC, so
         # strftime yields the correct instant; date-only input becomes
         # the documented midnight-UTC.
-        params["startDateAfter"] = after.strftime("%Y-%m-%dT%H:%M:%SZ")
+        params["start_date_after"] = after.strftime("%Y-%m-%dT%H:%M:%SZ")
     if before is not None:
-        params["endDateBefore"] = before.strftime("%Y-%m-%dT%H:%M:%SZ")
+        params["end_date_before"] = before.strftime("%Y-%m-%dT%H:%M:%SZ")
     if resource_ids:
-        params["resourceIds"] = ",".join(resource_ids)
+        params["resource_ids"] = list(resource_ids)
     if skus:
-        # FinOps API query param is lowercase ``skus`` and repeated per
-        # value (matching the official SDK); the uppercase ``SKUs`` key was
-        # ignored by the backend, silently returning every charge (issue #103).
         params["skus"] = list(skus)
     if invoice_ids:
-        params["invoiceIds"] = ",".join(invoice_ids)
+        params["invoice_ids"] = list(invoice_ids)
     if clamp_to_time_range is not None:
-        params["clampToTimeRange"] = "true" if clamp_to_time_range else "false"
+        params["clamp_to_time_range"] = "true" if clamp_to_time_range else "false"
 
+    untrusted = bool(skus or resource_ids or invoice_ids)
     data = _list_all(
         "/charges",
         params,
         "charges",
-        needed=None if skus else offset + limit,
+        needed=None if untrusted else offset + limit,
         token_paging=True,
     )
-    if skus:
+    if untrusted:
         # Guarantee the filter contract even if an upstream deployment still
-        # ignores the query parameter: never return unmatched SKUs.
-        wanted = set(skus)
+        # ignores the query parameters: never return unmatched rows.
+        wanted_skus = set(skus or [])
+        wanted_resources = set(resource_ids or [])
+        wanted_invoices = set(invoice_ids or [])
         items = [
             charge
             for charge in data["items"]
-            if isinstance(charge, dict) and charge.get("sku") in wanted
+            if isinstance(charge, dict)
+            and (not wanted_skus or charge.get("sku") in wanted_skus)
+            and (not wanted_resources or charge.get("resource_id") in wanted_resources)
+            and (not wanted_invoices or charge.get("invoice_id") in wanted_invoices)
         ]
         return {"items": items, "total_count": len(items), "partial": data["partial"]}
     return data

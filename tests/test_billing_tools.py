@@ -898,8 +898,8 @@ def test_list_charges_early_stop_and_params(monkeypatch):
     )
     assert len(requests) == 1  # 100 rows >= offset+limit -> no second page
     assert "organization_id=org-id-123" in requests[0]
-    assert "startDateAfter=2026-12-01" in requests[0]
-    assert "clampToTimeRange=true" in requests[0]
+    assert "start_date_after=2026-12-01" in requests[0]
+    assert "clamp_to_time_range=true" in requests[0]
     assert "page_size=100" in requests[0]
     assert out["total"] == 250
     assert [r["resource_id"] for r in out["results"]] == [
@@ -954,6 +954,60 @@ def test_list_charges_skus_excludes_unmatched_when_backend_ignores_filter(monkey
     out = scw_api.list_charges(skus=[CHARGE["sku"]])
     assert [c["resource_id"] for c in out["items"]] == [CHARGE["resource_id"]]
     assert out["total_count"] == 1
+
+
+def test_list_charges_resource_and_invoice_ids_repeated_and_filtered(monkeypatch):
+    """Issue #103 cluster: resource_ids/invoice_ids as REPEATED snake_case
+    params (SDK form) + local safety net when the backend ignores them."""
+    import io
+    import urllib.parse as up
+
+    captured = []
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        captured.append(url)
+        charges = [
+            CHARGE,
+            dict(CHARGE, resource_id="res-other", invoice_id="inv-other"),
+            dict(CHARGE, resource_id="res-2", invoice_id="inv-2"),
+        ]
+        return io.BytesIO(
+            json.dumps({"charges": charges, "total_count": len(charges)}).encode()
+        )
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+
+    out = scw_api.list_charges(
+        resource_ids=[CHARGE["resource_id"], "res-2"],
+        invoice_ids=["inv-2"],
+    )
+    query = up.parse_qs(up.urlparse(captured[0]).query)
+    assert query["resource_ids"] == [CHARGE["resource_id"], "res-2"]
+    assert query["invoice_ids"] == ["inv-2"]
+    assert "resourceIds" not in query and "invoiceIds" not in query
+    # both filters compose: only inv-2's row survives (safety net over a
+    # backend that returned everything)
+    assert [c["resource_id"] for c in out["items"]] == ["res-2"]
+    assert out["total_count"] == 1
+
+
+def test_list_charges_date_and_clamp_keys_sdk_form(monkeypatch):
+    """The same key cluster: dates and clamp must be snake_case on the wire."""
+    import io
+    import urllib.parse as up
+
+    captured = []
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        captured.append(url)
+        return io.BytesIO(json.dumps({"charges": [CHARGE], "total_count": 1}).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    scw_api.list_charges(start_date_after="2026-12-01", clamp_to_time_range=True)
+    query = up.parse_qs(up.urlparse(captured[0]).query)
+    assert query["start_date_after"] == ["2026-12-01T00:00:00Z"]
+    assert query["clamp_to_time_range"] == ["true"]
+    assert "startDateAfter" not in query and "clampToTimeRange" not in query
 
 
 # ---- list_budgets / list_budget_alerts (issue #44) ----
@@ -1604,20 +1658,20 @@ def _mock_charges_api(monkeypatch):
 def test_list_charges_date_only_becomes_rfc3339_midnight_utc(monkeypatch):
     captured = _mock_charges_api(monkeypatch)
     scw_api.list_charges(start_date_after="2026-12-01", end_date_before="2026-12-26")
-    assert "startDateAfter=2026-12-01T00%3A00%3A00Z" in captured["url"]
-    assert "endDateBefore=2026-12-26T00%3A00%3A00Z" in captured["url"]
+    assert "start_date_after=2026-12-01T00%3A00%3A00Z" in captured["url"]
+    assert "end_date_before=2026-12-26T00%3A00%3A00Z" in captured["url"]
 
 
 def test_list_charges_offset_input_normalized_to_utc_z(monkeypatch):
     captured = _mock_charges_api(monkeypatch)
     scw_api.list_charges(start_date_after="2026-12-01T02:00:00+01:00")
-    assert "startDateAfter=2026-12-01T01%3A00%3A00Z" in captured["url"]
+    assert "start_date_after=2026-12-01T01%3A00%3A00Z" in captured["url"]
 
 
 def test_list_charges_rfc3339_z_input_unchanged(monkeypatch):
     captured = _mock_charges_api(monkeypatch)
     scw_api.list_charges(start_date_after="2026-12-01T12:30:00Z")
-    assert "startDateAfter=2026-12-01T12%3A30%3A00Z" in captured["url"]
+    assert "start_date_after=2026-12-01T12%3A30%3A00Z" in captured["url"]
 
 
 # ---- list_invoices: server-side invoice_type filter (issue #81 workaround) ----
