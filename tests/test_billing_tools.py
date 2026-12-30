@@ -1891,6 +1891,33 @@ def test_list_invoices_invoice_type_untouched_default(monkeypatch):
     assert "invoice_type" not in captured["url"]
 
 
+def test_version_single_source_of_truth():
+    """External review: VERSION lives in the handler AND in pyproject.toml
+    - two places that drift apart silently. The test reads pyproject from
+    the repo root (CI runs it; the deployed zip does not ship pyproject)
+    and pins both to be equal."""
+    import pathlib
+    import re
+
+    pyproject = pathlib.Path(__file__).resolve().parent.parent / "pyproject.toml"
+    match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(), re.M)
+    assert match, "pyproject.toml has no version line"
+    from billing.handler import VERSION
+
+    assert VERSION == match.group(1)
+
+
+def test_single_tool_outputs_are_compact_json(monkeypatch):
+    """External review: get_invoice/get_invoice_pdf/export_invoices used
+    json.dumps(indent=2) while the list tools emit compact wrap_result
+    envelopes - indentation is pure token overhead and inflates large
+    payloads (PDF base64). All outputs are compact now."""
+    monkeypatch.setattr(scw_api, "get_invoice", lambda _id: INVOICE)
+    raw = call_tool("get_invoice", {"invoice_id": INVOICE["id"]}, None)
+    assert "\n" not in raw
+    assert raw == json.dumps(INVOICE, ensure_ascii=False)
+
+
 # ---- deepened readiness: probe, error_kind, cache (issue #74) ----
 
 
