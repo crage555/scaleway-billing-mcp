@@ -1426,7 +1426,7 @@ def test_catalog_status_list_stripped_and_empty_rejected(monkeypatch):
         return io.BytesIO(json.dumps(page).encode())
 
     monkeypatch.setattr(scw_http, "http_open", fake_open)
-    out = json.loads(
+    json.loads(
         call_tool(
             "list_catalog_prices",
             {"global_catalog": True, "status": [" ga ", "public_beta"]},
