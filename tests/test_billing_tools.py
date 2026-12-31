@@ -1437,9 +1437,7 @@ def test_catalog_status_list_stripped_and_empty_rejected(monkeypatch):
     assert "status=public_beta" in seen["url"]
 
     with pytest.raises(ValueError, match="non-empty list"):
-        call_tool(
-            "list_catalog_prices", {"global_catalog": True, "status": []}, None
-        )
+        call_tool("list_catalog_prices", {"global_catalog": True, "status": []}, None)
 
 
 def test_catalog_status_single_string_accepted(monkeypatch):
