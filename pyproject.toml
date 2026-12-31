@@ -1,6 +1,6 @@
 [project]
 name = "scaleway-billing-mcp"
-version = "1.2.0"
+version = "1.3.0-rc1"
 description = "Read-only Scaleway Billing MCP server (invoices) on Scaleway Serverless Functions, built on scw_mcp"
 readme = "README.md"
 license = { text = "Apache-2.0" }
