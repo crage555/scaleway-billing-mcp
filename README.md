@@ -6,6 +6,46 @@ taxes) as a Scaleway Serverless Function — built on
 hardened MCP-over-HTTP gateway) and deployed via
 [crage555/scaleway-functions-deploy](https://github.com/crage555/scaleway-functions-deploy).
 
+## Positioning (market comparison, Dec 2026)
+
+To our knowledge this is the only Billing MCP for Scaleway: as of
+December 2026 there is no official or community equivalent — Scaleway
+documents only a tutorial for self-deploying arbitrary MCP servers on
+Serverless Containers. Benchmarked against the hyperscaler billing
+MCPs (awslabs *Billing and Cost Management MCP* for AWS, Azure MCP +
+ARM MCP cost-management toolsets, GCP *Cloud Billing MCP*), it is ahead
+on the invoice/document level, which none of them expose:
+
+| Capability | This server | AWS BCM MCP | Azure MCP/ARM | GCP Cloud Billing MCP |
+| --- | :---: | :---: | :---: | :---: |
+| Invoices (list/details) | ✅ | ➖ | ➖ | ➖ (account admin only) |
+| Invoice PDF (Base64) | ✅ | ➖ | ➖ | ➖ |
+| Invoice line items | ✅ | via Cost Explorer | via cost queries | ➖ |
+| Discount lines | ✅ | via Savings Plans/RI | ➖ | ➖ |
+| Consumption (current month) | ✅ | ✅ | ✅ | ➖ |
+| Per-resource charges, any window | ✅ | ✅ | ✅ | ➖ (preview) |
+| Taxes | ✅ | ➖ | ➖ | ➖ |
+| Budgets + alerts | ✅ (read-only) | ✅ | ✅ | ➖ |
+| CSV export | ✅ | ➖ | ➖ | ➖ |
+| Catalog prices | ✅ | ✅ | ✅ | ✅ |
+| Forecasts | ➖ | ✅ | announced | ➖ |
+| Anomaly detection | ➖ | ✅ | ➖ | ➖ |
+| Optimization recommendations | ➖ | ✅ | announced | ✅ (preview) |
+| Natural-language layer | ➖ | ✅ | ✅ | ✅ (preview) |
+
+It already builds on Scaleway's newest Billing `v2beta1` endpoints
+(invoice lines / discount lines, added Nov 2026). The remaining gap
+versus AWS is the FinOps optimization layer (forecasts, anomaly
+detection, recommendations) — pending corresponding Scaleway APIs.
+
+Sources (checked 2026-12-30):
+<https://www.scaleway.com/en/docs/tutorials/deploy-remote-mcp-server-on-serverless-containers/>
+<https://awslabs.github.io/mcp/servers/billing-cost-management-mcp-server>
+<https://learn.microsoft.com/en-us/azure/developer/azure-mcp-server/tools/azure-pricing>
+<https://techcommunity.microsoft.com/blog/FinOpsBlog/introducing-cost-management-and-pricing-toolsets-in-azure-resource-manager-mcp-s/4530710>
+<https://docs.cloud.google.com/billing/docs/reference/mcp>
+<https://docs.cloud.google.com/cloud-assist/reference/mcp/tools_list/optimize_costs>
+
 ## Quickstart (using the server)
 
 1. **Endpoint**: `https://<namespace>-<function>.functions.fnc.fr-par.scw.cloud`
