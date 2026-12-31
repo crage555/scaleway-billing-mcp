@@ -1433,8 +1433,12 @@ def test_catalog_status_list_stripped_and_empty_rejected(monkeypatch):
             None,
         )
     )
-    assert "status=ga" in seen["url"]
+    # the strip worked: " ga " reached STATUS_SHORT_FORMS as "ga" and
+    # expanded to the full form - unstripped it would have stayed
+    # percent-encoded garbage on the wire
+    assert "status=general_availability" in seen["url"]
     assert "status=public_beta" in seen["url"]
+    assert "ga%20" not in seen["url"]
 
     with pytest.raises(ValueError, match="non-empty list"):
         call_tool("list_catalog_prices", {"global_catalog": True, "status": []}, None)
