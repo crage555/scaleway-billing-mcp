@@ -22,7 +22,7 @@ from scw_mcp.validate import wrap_result
 from billing import scw_api
 from billing.tools import TOOLS
 
-VERSION = "1.2.0"
+VERSION = "1.3.0-rc1"
 SERVER_NAME = "scaleway-billing-mcp"
 READINESS_TTL_S_DEFAULT = 120
 
