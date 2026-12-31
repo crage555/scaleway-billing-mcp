@@ -236,7 +236,15 @@ def call_tool(name: str, arguments: dict, event) -> str | dict | None:
         elif isinstance(status_value, list) and all(
             isinstance(item, str) and item.strip() for item in status_value
         ):
-            status = status_value
+            # Review round 5: strip like the string case and like
+            # _validated_string_list - " ga " used to travel to the API
+            # unstripped and die with HTTP 400. [] is a client mistake,
+            # not "no filter" (the same deliberate semantics as
+            # product_types): all() over an empty list used to pass and
+            # silently drop the filter.
+            status = [item.strip() for item in status_value]
+            if not status:
+                raise ValueError("status must be a non-empty list when given")
         else:
             raise ValueError("status must be a string or a list of non-empty strings")
         data = scw_api.list_catalog_prices(
