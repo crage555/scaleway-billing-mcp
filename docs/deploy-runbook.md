@@ -62,9 +62,10 @@ patterns apply to bundle files as well, so the phase-1 `LICENSE` collision
 disappears. Zip then contains exactly `billing/` + `scw_mcp/`.
 
 Rule of thumb: `:subdir` is only safe when the subdir contents are *meant*
-to land at the zip root (e.g. a `handlers/` dir) — never for importable packages,
-and check for stdlib-name shadowing (`http`, `types`, `code`, `json`, `email`,
-`logging`, `unittest`, `collections`, …).
+to land at the zip root (e.g. a `handlers/` dir) — never for importable
+packages. (The stdlib-name shadowing check named here before review round 5
+is obsolete — `deploy.py` enforces it via `sys.stdlib_module_names`, see the
+note at the top of this lesson.)
 
 ### 3. Test with the same auth header as the pipeline — and use it in clients
 The Scaleway API accepted `X-Auth-Token: <secret key>` (used by preflight and

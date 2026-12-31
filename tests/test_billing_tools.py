@@ -1411,6 +1411,39 @@ def test_catalog_status_short_forms_mapped(monkeypatch):
     assert "status=ga" not in seen["url"]
 
 
+def test_catalog_status_list_stripped_and_empty_rejected(monkeypatch):
+    """Review round 5: a status LIST used to travel unstripped (" ga "
+    -> HTTP 400) and [] silently meant "no filter". Both fixed: items
+    are stripped, [] is a readable ValueError - the same [] semantics
+    as product_types."""
+    import io
+
+    seen = {}
+
+    def fake_open(url, timeout_s, data=None, headers=None):
+        seen["url"] = url
+        page = {"products": [], "total_count": 0}
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scw_http, "http_open", fake_open)
+    json.loads(
+        call_tool(
+            "list_catalog_prices",
+            {"global_catalog": True, "status": [" ga ", "public_beta"]},
+            None,
+        )
+    )
+    # the strip worked: " ga " reached STATUS_SHORT_FORMS as "ga" and
+    # expanded to the full form - unstripped it would have stayed
+    # percent-encoded garbage on the wire
+    assert "status=general_availability" in seen["url"]
+    assert "status=public_beta" in seen["url"]
+    assert "ga%20" not in seen["url"]
+
+    with pytest.raises(ValueError, match="non-empty list"):
+        call_tool("list_catalog_prices", {"global_catalog": True, "status": []}, None)
+
+
 def test_catalog_status_single_string_accepted(monkeypatch):
     """A bare status string is accepted and normalized to one value."""
     seen = {}
@@ -1901,10 +1934,18 @@ def test_cap_descriptions_state_encoded_semantics():
     from billing.tools import TOOLS
 
     tools = {t["name"]: t for t in _json.loads(_json.dumps(TOOLS))}
-    for name in ("get_invoice_pdf", "export_invoices"):
+    # pin against the CONSTANT (review round 5): hardcoding "4 MiB" stayed
+    # green while a default change would have made description and code
+    # drift apart - the exact drift this guard exists to prevent
+    expected_pdf = f"{scw_api.MAX_PDF_BYTES_DEFAULT // (1024 * 1024)} MiB"
+    expected_csv = f"{scw_api.MAX_CSV_BYTES_DEFAULT // (1024 * 1024)} MiB"
+    for name, expected in (
+        ("get_invoice_pdf", expected_pdf),
+        ("export_invoices", expected_csv),
+    ):
         text = _json.dumps(tools[name])
         assert "base64" in text and "WIRE" in text, name
-        assert "4 MiB" in text, name
+        assert expected in text, (name, expected)
 
 
 def test_string_list_empty_rejected(monkeypatch):
@@ -1919,14 +1960,22 @@ def test_string_list_empty_rejected(monkeypatch):
         call_tool("list_charges", {"resource_ids": []}, None)
 
 
-def test_cap_misconfiguration_falls_back_to_default(monkeypatch):
-    """Review round 2: BILLING_MAX_CSV_BYTES=0 is a misconfiguration -
-    it must NOT poison every payload call; the default applies and a
-    warning goes to the log."""
-    _mock_export_api(monkeypatch)
+def test_cap_misconfiguration_falls_back_to_default(monkeypatch, caplog):
+    """Review round 2 + round 5: BILLING_MAX_CSV_BYTES=0 is a
+    misconfiguration - the DEFAULT must apply. Boundary proof: the mock
+    payload is 24 bytes encoded, above a cap of 20 (a broken config
+    would reject it) and far below the 4 MiB default (the fallback
+    accepts it) - only the fallback lets this call succeed at all."""
+    import base64 as b64
+
+    content = b64.b64encode(b"0123456789abcdef").decode()
+    assert len(content) == 24
+    _mock_export_api(monkeypatch, body={"content": content})
     monkeypatch.setenv("BILLING_MAX_CSV_BYTES", "0")
-    out = json.loads(call_tool("export_invoices", {}, None))
-    assert out["data_text"].startswith("invoice_id") or out["data_text"]
+    with caplog.at_level("WARNING", logger="billing.scw_api"):
+        out = json.loads(call_tool("export_invoices", {}, None))
+    assert out["data_text"] == "0123456789abcdef"
+    assert "<= 0" in caplog.text and "default" in caplog.text
 
 
 def test_parse_timestamp_invalid_is_value_error():
