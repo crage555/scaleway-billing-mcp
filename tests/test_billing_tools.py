@@ -152,7 +152,7 @@ def test_api_list_fetches_all_pages(monkeypatch):
         def __exit__(self, *args):
             return False
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         assert "page=1" in url or "page=2" in url
         page = 1 if "page=1" in url else 2
         return FakeResp(pages[page])
@@ -187,7 +187,7 @@ def _mock_api(items, seen=None, list_key="invoices", pages=None):
         def __exit__(self, *args):
             return False
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         if seen is not None:
             seen["url"] = url
             seen["auth"] = headers["X-Auth-Token"]
@@ -277,7 +277,7 @@ def test_handler_offset_window_applied_once(monkeypatch):
 def test_api_http_error(monkeypatch):
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.HTTPError(
             url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "denied"}')
         )
@@ -319,7 +319,7 @@ def test_api_quotes_invoice_id(monkeypatch):
         def __exit__(self, *args):
             return False
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         urls.append(url)
         return FakeResp()
 
@@ -412,7 +412,7 @@ def test_consumption_fetches_only_needed_pages(monkeypatch):
         def __exit__(self, *args):
             return False
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         urls.append(url)
         pages["cur"] = pages["page2"] if "page=2" in url else pages["page1"]
         return FakeResp()
@@ -476,7 +476,7 @@ def test_future_billing_period_rejected():
 def test_consumption_http_error(monkeypatch):
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.HTTPError(
             url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "denied"}')
         )
@@ -554,7 +554,7 @@ def _paged_mock(monkeypatch, pages, list_key):
         def __exit__(self, *args):
             return False
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         pages["cur"] = pages["page2"] if "page=2" in url else pages["page1"]
         return FakeResp()
 
@@ -629,7 +629,7 @@ def _clear_readiness_cache():
 def _mock_probe_ok(monkeypatch):
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         return io.BytesIO(json.dumps({"discounts": [], "total_count": 0}).encode())
 
     monkeypatch.setattr(scw_http, "http_open", fake_open)
@@ -661,7 +661,7 @@ def test_readiness_reports_missing_secrets(monkeypatch):
 
 
 def test_source_unavailable_on_transport_error(monkeypatch):
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.URLError("connection refused")
 
     monkeypatch.setattr(scw_http, "http_open", fake_open)
@@ -672,7 +672,7 @@ def test_source_unavailable_on_transport_error(monkeypatch):
 def test_source_unavailable_on_5xx(monkeypatch):
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.HTTPError(
             url, 503, "Service Unavailable", {}, io.BytesIO(b'{"message": "busy"}')
         )
@@ -685,7 +685,7 @@ def test_source_unavailable_on_5xx(monkeypatch):
 def test_4xx_stays_a_tool_error(monkeypatch):
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.HTTPError(
             url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "denied"}')
         )
@@ -709,7 +709,7 @@ def test_transient_5xx_is_retried(monkeypatch):
         def __exit__(self, *args):
             return False
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         calls.append(url)
         if len(calls) == 1:
             import io
@@ -730,7 +730,7 @@ def test_4xx_is_not_retried(monkeypatch):
     calls = []
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         calls.append(url)
         raise urllib.error.HTTPError(
             url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "denied"}')
@@ -850,7 +850,7 @@ def test_list_charges_token_walk(monkeypatch):
         },
     ]
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         if "page_token" in url:
@@ -887,7 +887,7 @@ def test_list_charges_early_stop_and_params(monkeypatch):
     """Early stop once offset+limit rows are collected; org from env; params passed."""
     requests = []
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         requests.append(url)
@@ -931,7 +931,7 @@ def test_list_charges_skus_filter_is_sent_and_applied(monkeypatch):
     other = dict(CHARGE, sku="/storage/obj/other", resource_id="other")
     charges = [CHARGE, other]
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         captured.append(url)
         return io.BytesIO(
             json.dumps({"charges": charges, "total_count": len(charges)}).encode()
@@ -960,7 +960,7 @@ def test_list_charges_skus_excludes_unmatched_when_backend_ignores_filter(monkey
     other = dict(CHARGE, sku="/storage/obj/other", resource_id="other")
     charges = [CHARGE, other]
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         return io.BytesIO(
             json.dumps({"charges": charges, "total_count": len(charges)}).encode()
         )
@@ -979,7 +979,7 @@ def test_list_charges_resource_and_invoice_ids_repeated_and_filtered(monkeypatch
 
     captured = []
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         captured.append(url)
         charges = [
             CHARGE,
@@ -1013,7 +1013,7 @@ def test_list_charges_date_and_clamp_keys_sdk_form(monkeypatch):
 
     captured = []
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         captured.append(url)
         return io.BytesIO(json.dumps({"charges": [CHARGE], "total_count": 1}).encode())
 
@@ -1084,7 +1084,7 @@ def test_list_budget_alerts_offset_window_applied_once(monkeypatch):
     the window is applied exactly once, by wrap_result."""
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         alerts = [{"id": f"a-{i}", "threshold": i} for i in range(4)]
         budgets = [
             {"id": "b-1", "name": "one", "alerts": alerts[:2]},
@@ -1109,7 +1109,7 @@ def test_list_budgets_org_and_paths(monkeypatch):
     """Budgets live in the STABLE billing/v2 API (not v2beta1 - live 404 lesson)."""
     requests = []
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         requests.append(url)
@@ -1130,7 +1130,7 @@ def test_list_budgets_org_and_paths(monkeypatch):
 def test_list_budget_alerts_flattening(monkeypatch):
     """Alerts are inlined per budget; the tool flattens them with join keys."""
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         page = {"budgets": [BUDGET], "total_count": 1}
@@ -1161,7 +1161,7 @@ def test_list_catalog_prices_no_auth_and_params(monkeypatch):
     """Catalog call: no X-Auth-Token header, catalog base URL, params on the wire."""
     seen = {}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         seen["url"] = url
@@ -1206,7 +1206,7 @@ def test_list_catalog_prices_global_false_plus_region_valid(monkeypatch):
     together with a region it is exactly ONE locality and must succeed."""
     seen = {}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         seen["url"] = url
@@ -1252,7 +1252,7 @@ def test_list_catalog_prices_partial_and_hints_coexist(monkeypatch):
 def test_list_catalog_prices_global(monkeypatch):
     seen = {}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         seen["url"] = url
@@ -1283,7 +1283,7 @@ def test_catalog_multi_product_types_repeated_params(monkeypatch):
     comma-joined single value (the API rejects the join with HTTP 400)."""
     seen = {}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         seen["url"] = url
@@ -1307,7 +1307,7 @@ def test_catalog_multi_product_types_repeated_params(monkeypatch):
 def test_catalog_zonal_mismatch_hint(monkeypatch):
     """Zonal product_types + region locality + empty result -> envelope hint."""
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         page = {"products": [], "total_count": 0}
@@ -1331,7 +1331,7 @@ def test_catalog_zonal_mismatch_hint(monkeypatch):
 def test_catalog_zonal_types_with_zone_no_hint(monkeypatch):
     """Matching locality (zone) with rows must not produce a hint."""
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         page = {"products": [PRODUCT], "total_count": 1}
@@ -1356,7 +1356,7 @@ def test_429_with_retry_after_header_in_message(monkeypatch):
     """Upstream 429 passes its Retry-After through to the error message."""
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.HTTPError(
             url,
             429,
@@ -1373,7 +1373,7 @@ def test_429_with_retry_after_header_in_message(monkeypatch):
 def test_429_without_retry_after_clean_message(monkeypatch):
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.HTTPError(
             url, 429, "Too Many Requests", {}, io.BytesIO(b"rate limited")
         )
@@ -1390,7 +1390,7 @@ def test_catalog_status_short_forms_mapped(monkeypatch):
     """ga/beta/eol are mapped server-side to the API's long forms."""
     seen = {}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         seen["url"] = url
@@ -1420,7 +1420,7 @@ def test_catalog_status_list_stripped_and_empty_rejected(monkeypatch):
 
     seen = {}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         seen["url"] = url
         page = {"products": [], "total_count": 0}
         return io.BytesIO(json.dumps(page).encode())
@@ -1448,7 +1448,7 @@ def test_catalog_status_single_string_accepted(monkeypatch):
     """A bare status string is accepted and normalized to one value."""
     seen = {}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         seen["url"] = url
@@ -1485,7 +1485,7 @@ VOIDED_INVOICE = dict(INVOICE, download_url=None)
 
 
 def _mock_pdf_api(monkeypatch, invoice, download_body=None):
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         if url.endswith("/download"):
@@ -1559,7 +1559,7 @@ def _mock_export_api(monkeypatch, body=None):
         "content_type": "text/csv",
     }
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         captured["url"] = url
         return io.BytesIO(json.dumps(payload).encode())
 
@@ -1643,7 +1643,7 @@ def test_api_error_message_carries_no_upstream_body(monkeypatch):
     goes to the server log."""
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.HTTPError(
             url,
             400,
@@ -1663,7 +1663,7 @@ def test_api_error_status_code_attribute_on_429(monkeypatch):
     """The classification attribute is pinned for the rate-limit path too."""
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.HTTPError(
             url,
             429,
@@ -1685,7 +1685,7 @@ def test_get_json_appends_params_with_amp_when_path_has_query(monkeypatch):
 
     seen = {}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         seen["url"] = url
         return io.BytesIO(json.dumps({}).encode())
 
@@ -1729,7 +1729,7 @@ CREDIT_NOTE_400_BODY = (
 def _mock_export_400(monkeypatch):
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.HTTPError(
             url, 400, "Bad Request", {}, io.BytesIO(CREDIT_NOTE_400_BODY)
         )
@@ -1747,7 +1747,7 @@ def test_export_invoices_credit_note_passes_through(monkeypatch):
 
     captured = {}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         captured["url"] = url
         payload = {
             "content": base64.b64encode(b"invoice_id,value\ncn-1,5.00").decode(),
@@ -1796,7 +1796,7 @@ def _mock_paged_api(monkeypatch, list_key, items, captured=None):
 
     payload = {list_key: items, "total_count": len(items)}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         if captured is not None:
             captured["url"] = url
         return io.BytesIO(json.dumps(payload).encode())
@@ -1832,7 +1832,7 @@ def test_list_discount_lines_envelope(monkeypatch):
 def test_list_invoice_lines_unknown_uuid(monkeypatch):
     import io
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.HTTPError(
             url, 404, "Not Found", {}, io.BytesIO(b'{"message": "not found"}')
         )
@@ -1857,7 +1857,7 @@ def _mock_charges_api(monkeypatch):
 
     captured = {}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         captured["url"] = url
         return io.BytesIO(json.dumps({"charges": [], "total_count": 0}).encode())
 
@@ -1892,7 +1892,7 @@ def test_list_invoices_invoice_type_in_url(monkeypatch):
 
     captured = {}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         captured["url"] = url
         payload = {"invoices": [INVOICE], "total_count": 1}
         return io.BytesIO(json.dumps(payload).encode())
@@ -1914,7 +1914,7 @@ def test_list_invoices_invoice_type_untouched_default(monkeypatch):
 
     captured = {}
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         captured["url"] = url
         payload = {"invoices": [INVOICE], "total_count": 1}
         return io.BytesIO(json.dumps(payload).encode())
@@ -2061,7 +2061,7 @@ def test_readiness_probe_auth_error(monkeypatch):
 
     _clear_readiness_cache()
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.HTTPError(
             url, 403, "Forbidden", {}, io.BytesIO(b'{"message": "denied"}')
         )
@@ -2077,7 +2077,7 @@ def test_readiness_probe_backend_unavailable(monkeypatch):
 
     _clear_readiness_cache()
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.URLError("connection refused")
 
     monkeypatch.setattr(scw_http, "http_open", fake_open)
@@ -2093,7 +2093,7 @@ def test_readiness_probe_api_error(monkeypatch):
 
     _clear_readiness_cache()
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         raise urllib.error.HTTPError(
             url, 422, "Unprocessable", {}, io.BytesIO(b'{"message": "weird"}')
         )
@@ -2110,7 +2110,7 @@ def test_readiness_cache_one_probe_per_ttl(monkeypatch):
     _clear_readiness_cache()
     calls = []
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import io
 
         calls.append(url)
@@ -2144,7 +2144,7 @@ def test_readiness_missing_secret_makes_no_api_call(monkeypatch):
     _clear_readiness_cache()
     calls = []
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         calls.append(url)
         raise AssertionError("probe must not run when a secret is missing")
 
@@ -2164,7 +2164,7 @@ def test_list_invoices_unfiltered_early_stops(monkeypatch):
 
     calls = []
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import urllib.parse as up
 
         calls.append(up.parse_qs(up.urlparse(url).query).get("page", ["?"])[0])
@@ -2184,7 +2184,7 @@ def test_list_invoices_date_filter_keeps_full_scan(monkeypatch):
 
     calls = []
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         import urllib.parse as up
 
         calls.append(up.parse_qs(up.urlparse(url).query).get("page", ["?"])[0])
@@ -2208,7 +2208,7 @@ def test_list_invoices_invoice_type_early_stops_too(monkeypatch):
 
     calls = []
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         calls.append(url)
         page = 100 * [INVOICE]
         return io.BytesIO(json.dumps({"invoices": page, "total_count": 250}).encode())
@@ -2235,7 +2235,7 @@ def test_list_all_walk_time_guard_stops_walk(monkeypatch):
     def fake_monotonic():
         return next(clock)
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         calls.append(url)
         page = [{"id": f"row-{i}"} for i in range(100)]
         return io.BytesIO(json.dumps({"discounts": page, "total_count": 500}).encode())
@@ -2263,7 +2263,7 @@ def test_list_all_walk_time_guard_allows_safe_pace(monkeypatch):
     def fake_monotonic():
         return next(clock)
 
-    def fake_open(url, timeout_s, data=None, headers=None):
+    def fake_open(url, timeout_s, data=None, headers=None, method=None):
         calls.append(url)
         page = [{"id": f"row-{i}"} for i in range(100)]
         if len(calls) == 3:
