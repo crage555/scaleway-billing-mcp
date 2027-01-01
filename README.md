@@ -250,7 +250,7 @@ billing/
                unavailable_exceptions -> 503)
 ```
 
-- **Gateway**: `scw_mcp.make_handle` (scw_mcp v2.4) — JSON-RPC over HTTP POST,
+- **Gateway**: `scw_mcp.make_handle` (scw_mcp v2.5.0-alpha.1) — JSON-RPC over HTTP POST,
   timing-safe Bearer auth, pre-auth per-IP (X-Real-IP trust model) +
   per-token rate limits, 401/405/413/429/503 hygiene, public `GET /health`
   with readiness, RFC 9728/8414 discovery, audit log without plaintext args
