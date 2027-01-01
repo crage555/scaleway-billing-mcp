@@ -30,7 +30,7 @@ jobs:
     # retargeted tag can no longer change what runs here. Resolve the tag
     # at bump time: git rev-parse <tag>^{commit} -- the tag stays in the
     # comment for legibility. (Annotated tag objects are NOT commit SHAs.)
-    uses: crage555/scaleway-functions-deploy/.github/workflows/deploy.yml@057309ff3817272211aba8bae16fb6af170acd73 # v1.7.0-rc2 (SDK 2.18.0 lockstep bump, one commit past the 9464b88 main snapshot)
+    uses: crage555/scaleway-functions-deploy/.github/workflows/deploy.yml@707893cf773dbda7736204b1caad83d3a7753be0 # v1.7.0 final (same tree as rc2 + release docs; we field-tested rc2 in production)
     # Explicit secret contract (issue #21, step 1 complete): upstream v1.7.0-alpha1
     # declares workflow_call.secrets, so the deploy receives exactly the
     # three secrets it uses - never a blank check over every repo secret
