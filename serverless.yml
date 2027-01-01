@@ -24,6 +24,16 @@ provider:
 
 package:
   patterns:
+    # ALLOWLIST (v1.7.0 opt-in): entries without "!" form a positive list -
+    # only matching REPO paths ship, everything else is excluded by default.
+    # Manifest-preserving for us: billing/ was the only repo tree shipping
+    # anyway (runbook lesson 2 invariant), so this adds default-deny for
+    # future stray files without changing today's zip. Bundle files
+    # (scw_mcp/) are NOT governed by the allowlist - the v1.7.0 build_zip
+    # applies excludes + ALWAYS_EXCLUDED to them only - which is why ALL
+    # negations below stay: they filter the bundle's own tests/, docs/,
+    # README, pyproject.toml out of the zip.
+    - "billing/**"
     - "!node_modules/**"
     - "!.git/**"
     - "!**/__pycache__/**"
@@ -44,7 +54,8 @@ package:
     # the dead !serverless.yml.example entry (file never existed) is gone.
     - "!.test-vendor/**"
     # Only billing/ and the bundled scw_mcp/ ship in the function zip
-    # (runtime needs nothing else; all repo metadata stays out).
+    # (runtime needs nothing else; all repo metadata stays out) - since the
+    # allowlist opt-in that holds by CONSTRUCTION, not just by this list.
 
 functions:
   fct-billing-mcp:
