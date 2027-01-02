@@ -14,7 +14,7 @@ import logging
 import os
 from datetime import datetime, timezone
 
-from scw_mcp import make_handle
+from scw_mcp import lazy_handle
 from scw_mcp.auth import load_token
 from scw_mcp.cache import cached_readiness
 from scw_mcp.validate import wrap_result
@@ -468,32 +468,31 @@ def _billing_probe() -> dict:
     return {"ready": True}
 
 
-_handler = None
-
-
-def handle(event, context):
-    # Built once per process (external review): one closure instead of
-    # one per request, load_token runs once. Lazy, not at import - the
-    # module import stays side-effect-light for fast cold starts.
-    # SCW_FUNCTION_NAME is read once at first build and FROZEN for the
-    # process lifetime (review round 2) - fine: the platform variable is
-    # constant per deployment.
-    global _handler
-    if _handler is None:
-        _handler = make_handle(
-            token=load_token("MCP_TOKEN_BILLING"),
-            tools=TOOLS,
-            server_info={"name": SERVER_NAME, "version": VERSION},
-            call_tool=call_tool,
-            health_info={"function": os.environ.get("SCW_FUNCTION_NAME", SERVER_NAME)},
-            readiness=_readiness,
-            # RuntimeError covers BillingApiError (a subclass); OSError stays
-            # listed because SourceUnavailable IS an OSError and must NOT map
-            # to -32000 - the gateway checks unavailable_exceptions BEFORE
-            # tool_error_classes, so the SourceUnavailable entry wins. Order
-            # is load-bearing (external review): do not "simplify" it away.
-            tool_error_classes=(RuntimeError, OSError),
-            unavailable_exceptions=(scw_api.SourceUnavailable,),
-            value_error_as_result=True,
-        )
-    return _handler(event, context)
+# scw_mcp v2.5.0-rc1 lazy_handle (upstream issue #133): the bundle-side
+# replacement for the hand-rolled per-process singleton this handler grew
+# around make_handle (batch 4). The closure captures the kwargs HERE at
+# import - load_token runs exactly once per process, env values
+# (MCP_TOKEN_BILLING, SCW_FUNCTION_NAME) are frozen at import: correct for
+# Scaleway Serverless, where namespace env applies to new processes only.
+# The gateway itself is still built lazily on the FIRST request, under a
+# double-checked threading lock (concurrent warm-process invocations).
+# Deliberate behavior change vs. the old wrapper: a missing token now
+# fails LOUD at import (worker boot) instead of as a request-time 500 -
+# the degraded-503 readiness path for BILLING_SECRET_KEY / ORGANIZATION_ID
+# lives in the _readiness callback INSIDE the gateway and is unaffected.
+handle = lazy_handle(
+    token=load_token("MCP_TOKEN_BILLING"),
+    tools=TOOLS,
+    server_info={"name": SERVER_NAME, "version": VERSION},
+    call_tool=call_tool,
+    health_info={"function": os.environ.get("SCW_FUNCTION_NAME", SERVER_NAME)},
+    readiness=_readiness,
+    # RuntimeError covers BillingApiError (a subclass); OSError stays
+    # listed because SourceUnavailable IS an OSError and must NOT map
+    # to -32000 - the gateway checks unavailable_exceptions BEFORE
+    # tool_error_classes, so the SourceUnavailable entry wins. Order
+    # is load-bearing (external review): do not "simplify" it away.
+    tool_error_classes=(RuntimeError, OSError),
+    unavailable_exceptions=(scw_api.SourceUnavailable,),
+    value_error_as_result=True,
+)
