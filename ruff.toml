@@ -1,6 +1,14 @@
 # Blocking lint gate in CI (.github/workflows/test.yml): hard errors + security rules.
 # E9/F = syntax + pyflakes (undefined names, unused imports)
 # S    = bandit (security), B = bugbear, RUF = ruff's own rules
+#
+# Root pins (uniform family config): line-length is the default MOST likely
+# to drift in a future ruff release - pinned explicitly. target-version is
+# pinned to the single runtime target (python314); the pyproject
+# requires-python >= 3.14 states the same floor.
+line-length = 88
+target-version = "py314"
+
 [lint]
 select = ["E9", "F", "S", "B", "RUF"]
 
@@ -17,10 +25,10 @@ ignore = ["S310"]
 # same rationale.
 "tests/**" = ["S101", "S105", "S106", "S107"]
 
-# Explicit on purpose (review round 4): ruff format --check runs in CI,
-# and the format contract (default style, line length 88 via the
-# top-level default) should be VISIBLE, not implicit.
+# Explicit [format] settings: pin the effective defaults so a future ruff
+# default change cannot silently reformat CI-checked files. The py314
+# target makes the formatter apply PEP 758 paren-less multi-except.
 [format]
-# defaults: quote-style = "double", indent-style = "space", line-length 88
-# (shared top-level default). The >=3.14 requires-python makes ruff's
-# formatter target py314: PEP 758 paren-less multi-except applies.
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
